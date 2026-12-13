@@ -10,3 +10,9 @@ __pycache__/
 *.pyc
 .env
 ~$*
+
+# Keep presentation and LMS-only files local
+/submission/
+*.pptx
+*.ppt
+RB-Y1_SmolVLA*.pdf
