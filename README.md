@@ -9,7 +9,7 @@
 | **어떻게 바꿨나?** | 영상에서 위치 단서를 읽는 **비전 인코더**를 학습하고, 예측 동작이 손끝을 시범과 같은 곳에 보내도록 **손끝 위치 손실**을 추가했다. |
 | **무엇이 달라졌나?** | 같은 500건에서 파지 실패는 **115 → 21건**, 전체 성공률은 **56.2% → 82.4%**로 **26.2%p** 올랐다. |
 
-[최종 모델 다운로드](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/tag/v1.0) · [설치와 평가 명령](docs/REPRODUCE.md) · [학습 코드](scripts/train.sh) · [시드별 평가 기록](results/episodes.csv)
+[평가 명령어 TXT](evaluate.txt) · [T1~T10 평가 영상](docs/VIDEOS.md) · [최종 모델 다운로드](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/tag/v1.0) · [설치와 평가 명령](docs/REPRODUCE.md) · [학습 코드](scripts/train.sh) · [시드별 평가 기록](results/episodes.csv)
 
 ## 1. 베이스라인에서 어떤 문제가 보였나?
 
@@ -20,7 +20,7 @@ T3의 목표는 케첩 병을 들어 바구니에 넣는 것이다. 아래 두 �
 | [![빈손으로 올라가는 그리퍼](artifacts/media/baseline.gif)](artifacts/media/baseline.mp4) | [![케첩 병을 들어 올리는 그리퍼](artifacts/media/final.gif)](artifacts/media/final.mp4) |
 | 첫 닫힘 시 수평 거리 **4.60cm** | 첫 닫힘 시 수평 거리 **1.06cm** |
 
-두 영상은 공개 시드 `100000`의 첫 9초다. 영상을 누르면 전체 동작을 볼 수 있다.
+두 영상은 공개 시드 `100000`의 첫 9초다. 영상을 누르면 전체 동작을 볼 수 있다. [과업별로 네 모델의 성공·실패 영상 비교하기](docs/VIDEOS.md)
 
 ### 이 장면이 다른 시드에서도 반복됐을까?
 
@@ -102,6 +102,23 @@ T3의 목표는 케첩 병을 들어 바구니에 넣는 것이다. 아래 두 �
 - **병 중심까지의 거리로 모든 파지를 설명하기는 어렵다.** T1·T2에서는 그릇 중심까지의 거리가 늘어도 파지 실패가 사라졌다. 그릇처럼 가장자리를 잡는 물체는 적절한 기준점이 다를 수 있다. 비전 인코더가 위치를 읽는 정확도 자체도 따로 측정하지 않았다.
 - **서랍을 열고 그릇을 넣는 [T7](artifacts/media/T7_failure.mp4)에서는 여전히 40회 실패했다.** 이 중 23건이 배치·조작, 11건이 접근 실패였다. 전체 과업에서도 접근 실패가 1건에서 14건으로 늘었다.
 
+### 최종 모델의 과업별 성공·실패 영상
+
+미리보기를 누르면 해당 과업의 성공 영상이 열린다. 실패 영상에는 평가 기록의 실패 단계를 표시했다. 시드별 배치를 맞춰 비교하려면 [네 조건의 전체 영상 76개](docs/VIDEOS.md)에서 같은 시드를 선택하면 된다.
+
+| 성공 장면 | 과업 | 성공 횟수 | 성공 영상 | 실패 영상 |
+|---|---|---:|---|---|
+| [![T1 성공](artifacts/media/previews/T1.jpg)](artifacts/media/final/T1_success_seed100000.mp4) | [T1 · 검은 그릇을 접시로 옮기기](docs/VIDEOS.md#t1) | 49/50 | [100000 · 성공](artifacts/media/final/T1_success_seed100000.mp4) | [100023 · 운반](artifacts/media/final/T1_failure_seed100023.mp4) |
+| [![T2 성공](artifacts/media/previews/T2.jpg)](artifacts/media/final/T2_success_seed100000.mp4) | [T2 · 상자 위 그릇을 접시로 옮기기](docs/VIDEOS.md#t2) | 48/50 | [100000 · 성공](artifacts/media/final/T2_success_seed100000.mp4) | [100014 · 시간 초과](artifacts/media/final/T2_failure_seed100014.mp4) |
+| [![T3 성공](artifacts/media/previews/T3.jpg)](artifacts/media/final.mp4) | [T3 · 케첩 병을 바구니에 넣기](docs/VIDEOS.md#t3) | 35/50 | [100000 · 성공](artifacts/media/final.mp4) | [100002 · 파지](artifacts/media/final/T3_failure_seed100002.mp4) |
+| [![T4 성공](artifacts/media/previews/T4.jpg)](artifacts/media/final/T4_success_seed100000.mp4) | [T4 · 맨 위 서랍 열기](docs/VIDEOS.md#t4) | 47/50 | [100000 · 성공](artifacts/media/final/T4_success_seed100000.mp4) | [100009 · 시간 초과](artifacts/media/final/T4_failure_seed100009.mp4) |
+| [![T5 성공](artifacts/media/previews/T5.jpg)](artifacts/media/final/T5_success_seed100000.mp4) | [T5 · 전자레인지 문 열기](docs/VIDEOS.md#t5) | 45/50 | [100000 · 성공](artifacts/media/final/T5_success_seed100000.mp4) | [100001 · 배치·조작](artifacts/media/final/T5_failure_seed100001.mp4) |
+| [![T6 성공](artifacts/media/previews/T6.jpg)](artifacts/media/final/T6_success_seed100000.mp4) | [T6 · 가스레인지 켜기](docs/VIDEOS.md#t6) | 50/50 | [100000 · 성공](artifacts/media/final/T6_success_seed100000.mp4) | 실패 없음 |
+| [![T7 성공](artifacts/media/previews/T7.jpg)](artifacts/media/final/T7_success_seed100001.mp4) | [T7 · 서랍을 열고 그릇 넣기](docs/VIDEOS.md#t7) | 10/50 | [100001 · 성공](artifacts/media/final/T7_success_seed100001.mp4) | [100000 · 배치·조작](artifacts/media/T7_failure.mp4) |
+| [![T8 성공](artifacts/media/previews/T8.jpg)](artifacts/media/final/T8_success_seed100000.mp4) | [T8 · 그릇 쌓기](docs/VIDEOS.md#t8) | 48/50 | [100000 · 성공](artifacts/media/final/T8_success_seed100000.mp4) | [100011 · 시간 초과](artifacts/media/final/T8_failure_seed100011.mp4) |
+| [![T9 성공](artifacts/media/previews/T9.jpg)](artifacts/media/final/T9_success_seed100000.mp4) | [T9 · 그릇을 넣고 아래 서랍 닫기](docs/VIDEOS.md#t9) | 38/50 | [100000 · 성공](artifacts/media/final/T9_success_seed100000.mp4) | [100004 · 배치·조작](artifacts/media/final/T9_failure_seed100004.mp4) |
+| [![T10 성공](artifacts/media/previews/T10.jpg)](artifacts/media/final/T10_success_seed100001.mp4) | [T10 · 두 물체를 바구니에 넣기](docs/VIDEOS.md#t10) | 42/50 | [100001 · 성공](artifacts/media/final/T10_success_seed100001.mp4) | [100000 · 파지](artifacts/media/final/T10_failure_seed100000.mp4) |
+
 <details>
 <summary>과업별 성공 횟수와 추가 실험 결과 보기</summary>
 
@@ -132,26 +149,49 @@ T3의 목표는 케첩 병을 들어 바구니에 넣는 것이다. 아래 두 �
 | 평가 | 과업마다 공개 시드 100000~100049, 행동 묶음과 실행 길이 모두 50스텝. 추가 앙상블 없음 |
 | 제출 모델 | 학습 6시간 3분 · 평가 8시간 9분. nvidia-smi 기준 최대 [학습 7,042MiB](results/final_train_vram.csv), [평가 5,323MiB](results/final_eval_vram.csv) |
 
-### 제출 모델 평가
+### 실행 준비
 
 강의 실습 환경에서 저장소 루트 기준으로 실행한다. [설치·재현 문서](docs/REPRODUCE.md)에 필요한 환경, 파일 경로, 새 시드 평가 및 네 조건의 실행 절차를 정리했다.
 
 ```bash
 conda activate lerobot-arena
 ./scripts/setup.sh
-./scripts/model.sh
-./scripts/evaluate.sh models/pretrained_model runs/eval-submission
 ```
 
-### 데이터 수집부터 학습까지 재현
+[환경 준비 스크립트](scripts/setup.sh)는 강의용 `lightwheel_rby1_transfer`와 LeRobot v0.4.3을 각각 고정된 커밋으로 받아 [실습 코드 변경분](patches/lightwheel.patch)과 [SmolVLA 변경분](patches/lerobot.patch)을 적용한다. 원본 저장소는 변경하지 않는다.
 
-위의 환경 활성화와 `setup.sh` 실행을 마친 뒤 시범을 수집·변환·병합한 뒤 학습하고 평가한다. 이미 원본 데이터가 있으면 수집을 생략한다.
+### 데이터 → 학습 → 평가
+
+| 순서 | 실행 코드 | 적용한 설정 |
+|---|---|---|
+| 1. 수집·변환 | [data.sh](scripts/data.sh) | 강의 기본 오라클로 과업마다 시드 0부터 성공한 시범 50개를 수집하고 검증한 뒤 병합 |
+| 2. 학습 | [train.sh](scripts/train.sh) · [최종 설정](configs/final.json) | 비전 인코더 전체 학습과 양손 TCP 위치 손실을 적용하고 25,000스텝에서 저장 |
+| 3. 평가 | [eval_smolvla.sh](vla_lab/eval_smolvla.sh) | 강의 평가기에 모델 경로, 출력 폴더, 실행 길이를 전달하고 VRAM과 실패 단계 기록 |
+
+네 조건 전체를 재현하려면 [실험별 명령과 경로](docs/REPRODUCE.md)를 참고한다. 원본 시범 500개가 이미 있다면 데이터 수집은 생략한다.
 
 ```bash
 ./scripts/data.sh
 ./scripts/train.sh final
-./scripts/evaluate.sh runs/final/checkpoints/025000/pretrained_model runs/eval-final
+./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/runs/final/checkpoints/025000/pretrained_model" \
+    --output "$PWD/runs/eval-final" \
+    --n-action-steps 50
 ```
+
+### 제출 모델만 바로 평가하는 경우
+
+위 실행 준비 후 아래 명령을 실행한다. [Release v1.0](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/tag/v1.0)에는 **최종 모델 1개**와 검증용 체크섬을 올렸다. `model.sh`가 파일을 내려받아 SHA-256을 확인하고 압축을 푼다. 학습 데이터를 새로 만들 필요가 없다.
+
+```bash
+./scripts/model.sh
+./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/models/pretrained_model" \
+    --output "$HOME/vla_lab_runs/eval_assignment3" \
+    --n-action-steps 50
+```
+
+기본값은 T1~T10에서 과업당 50회다. 외부 시드는 [평가 명령 파일](evaluate.txt)의 `--seeds-dir` 옵션으로 지정한다. 새 평가에는 비어 있는 출력 폴더를 사용한다.
 
 ### 평가 기록만 검증
 

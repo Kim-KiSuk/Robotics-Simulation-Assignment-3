@@ -1,0 +1,19 @@
+# RB-Y1 T1~T10  |  최종 모델 1개  |  vision_full_encoder_tcp_loss  |  025000
+# https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3
+# 강의 실습 환경과 에셋이 준비된 PC에서 저장소 루트 기준으로 실행한다.
+conda activate lerobot-arena
+./scripts/setup.sh
+./scripts/model.sh
+
+# 공개 평가 기본값은 T1~T10 각 50회다. 추론 시 50스텝씩 실행한다.
+./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/models/pretrained_model" \
+    --output "$HOME/vla_lab_runs/eval_assignment3" \
+    --n-action-steps 50
+
+# 조교용 미공개 시드는 위 평가 명령 대신 아래 예시의 경로를 바꿔 사용한다.
+# ./vla_lab/eval_smolvla.sh \
+#     --policy-path "$PWD/models/pretrained_model" \
+#     --output "$HOME/vla_lab_runs/eval_assignment3_private" \
+#     --n-action-steps 50 \
+#     --seeds-dir /absolute/path/to/eval_seeds

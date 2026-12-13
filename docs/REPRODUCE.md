@@ -35,20 +35,29 @@ hf download HuggingFaceTB/SmolVLM2-500M-Video-Instruct
 
 ## 2. 제출 모델 한 개만 평가하기
 
+[평가 명령 파일](../evaluate.txt)의 실행 위치는 이 저장소 루트다. [실행 스크립트](../vla_lab/eval_smolvla.sh)가 패치한 LeRobot 경로를 활성화하고 `.work/lightwheel_rby1_transfer/vla_lab/eval_smolvla.sh`로 모든 인자를 전달한다.
+
 [Release v1.0](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/tag/v1.0)의 rby1-smolvla-025000.tar에는 최종 모델과 전처리·후처리 설정, 정규화 통계만 담았다. 직접 받은 경우 models/에 넣는다. 원격 다운로드와 로컬 파일 모두 동일한 SHA-256을 확인한다.
 
 ```bash
 ./scripts/model.sh
 source scripts/env.sh
 "$lab/run_python.sh" scripts/check_model.py models/pretrained_model
-./scripts/evaluate.sh models/pretrained_model runs/smoke --tasks T3 --episodes 1
-./scripts/evaluate.sh models/pretrained_model runs/eval-submission
+./vla_lab/eval_smolvla.sh --policy-path "$PWD/models/pretrained_model" --output "$PWD/runs/smoke" --n-action-steps 50 --tasks T3 --episodes 1
+./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/models/pretrained_model" \
+    --output "$HOME/vla_lab_runs/eval_assignment3" \
+    --n-action-steps 50
 ```
 
-첫 번째 검사는 합성 입력 한 번으로 파일과 출력 형태만 확인한다. 다음 명령은 실제 시뮬레이션 한 회, 마지막 명령은 전체 평가다. 입력·시드·과업 수가 달라지면 새 출력 폴더를 사용한다. 중단 후 같은 모델과 조건으로 같은 명령을 다시 실행하면 저장이 완료된 에피소드부터 확인한다. 조교 평가에는 별도 출력 경로와 시드 폴더를 쓴다.
+첫 번째 검사는 합성 입력 한 번으로 파일과 출력 형태만 확인한다. 다음 명령은 실제 시뮬레이션 한 회, 마지막 명령은 전체 평가다. 입력·시드·과업 수가 달라지면 새 출력 폴더를 사용한다. 중단 후 같은 모델과 조건으로 같은 명령에 `--resume`을 추가하면 저장이 완료된 에피소드부터 확인한다. 조교 평가에는 별도 출력 경로와 시드 폴더를 쓴다.
 
 ```bash
-./scripts/evaluate.sh models/pretrained_model runs/eval-private --seeds-dir /absolute/path/to/eval_seeds
+./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/models/pretrained_model" \
+    --output "$HOME/vla_lab_runs/eval_assignment3_private" \
+    --n-action-steps 50 \
+    --seeds-dir /absolute/path/to/eval_seeds
 ```
 
 시드 파일 이름과 JSON 구조는 강의 eval_seeds 디렉터리를 따른다. 추가 옵션은 강의 평가기에 그대로 전달한다. 평가 출력에는 results.json, failure_analysis.json, 과업별 episodes.json, 시드별 궤적과 영상, 최대 VRAM 확인용 CSV가 포함된다.
@@ -68,7 +77,8 @@ export RBY1_DATASETS_ROOT="$PWD/runs/datasets"
 set -e
 for name in baseline vision tcp final; do
   ./scripts/train.sh "$name"
-  ./scripts/evaluate.sh "runs/$name/checkpoints/025000/pretrained_model" "runs/eval-$name"
+  ./vla_lab/eval_smolvla.sh --policy-path "$PWD/runs/$name/checkpoints/025000/pretrained_model" \
+      --output "$PWD/runs/eval-$name" --n-action-steps 50
 done
 python scripts/summarize.py --from-eval runs/eval-{baseline,vision,tcp,final} --output runs/recomputed
 ```
