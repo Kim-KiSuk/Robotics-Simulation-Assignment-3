@@ -4,7 +4,7 @@
 
 시범 500개를 그대로 두고 비전 인코더 학습과 손끝 위치 손실을 각각 켜고 껐다. 두 설정을 함께 적용한 모델이 **82.4% (412/500회)**로 가장 높았다. 베이스라인에서 파지에 실패했던 115건 중 **89건**이 같은 과업과 시드에서 성공으로 바뀌었다.
 
-[10분 발표 PPT](submission/RB-Y1_SmolVLA.pptx) · [발표 PDF](submission/RB-Y1_SmolVLA.pdf) · [재현 방법](docs/REPRODUCE.md) · [평가 명령](submission/evaluate.txt) · [시드별 결과](results/episodes.csv) · [모델 파일](https://github.com/Kim-KiSuk/Robotics-Simulation-Team-Project/releases/tag/v1.0)
+[10분 발표 PPT](submission/RB-Y1_SmolVLA.pptx) · [발표 PDF](submission/RB-Y1_SmolVLA.pdf) · [재현 방법](docs/REPRODUCE.md) · [평가 명령](submission/evaluate.txt) · [시드별 결과](results/episodes.csv) · [모델 파일](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/tag/v1.0)
 
 ## 같은 케첩 병을 놓고 손은 어디서 닫혔나?
 

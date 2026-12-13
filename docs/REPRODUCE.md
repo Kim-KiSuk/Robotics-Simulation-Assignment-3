@@ -35,7 +35,7 @@ hf download HuggingFaceTB/SmolVLM2-500M-Video-Instruct
 
 ## 2. 제출 모델 한 개만 평가하기
 
-[Release v1.0](https://github.com/Kim-KiSuk/Robotics-Simulation-Team-Project/releases/tag/v1.0)의 rby1-smolvla-025000.tar에는 최종 모델과 전처리·후처리 설정, 정규화 통계만 담았다. 직접 받은 경우 models/에 넣는다. 원격 다운로드와 로컬 파일 모두 동일한 SHA-256을 확인한다.
+[Release v1.0](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/tag/v1.0)의 rby1-smolvla-025000.tar에는 최종 모델과 전처리·후처리 설정, 정규화 통계만 담았다. 직접 받은 경우 models/에 넣는다. 원격 다운로드와 로컬 파일 모두 동일한 SHA-256을 확인한다.
 
 ```bash
 ./scripts/model.sh
