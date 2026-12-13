@@ -1,0 +1,586 @@
+diff --git a/src/lerobot/policies/smolvla/configuration_smolvla.py b/src/lerobot/policies/smolvla/configuration_smolvla.py
+index c32c8a60e..d25058a20 100644
+--- a/src/lerobot/policies/smolvla/configuration_smolvla.py
++++ b/src/lerobot/policies/smolvla/configuration_smolvla.py
+@@ -12,6 +12,7 @@
+ # See the License for the specific language governing permissions and
+ # limitations under the License.
+ 
++import math
+ from dataclasses import dataclass, field
+ 
+ from lerobot.configs.policies import PreTrainedConfig
+@@ -24,6 +25,27 @@ from lerobot.policies.rtc.configuration_rtc import RTCConfig
+ from lerobot.utils.constants import OBS_IMAGES
+ 
+ 
++@dataclass
++class TcpKinematicsConfig:
++    """Fixed base-frame geometry at zero joint angles, ordered right arm then left."""
++
++    joint_centers: list[list[list[float]]]
++    joint_axes: list[list[list[float]]]
++    home_positions: list[list[float]]
++    arm_mean: list[float]
++    arm_std: list[float]
++    tcp_mean: list[float]
++    tcp_std: list[float]
++
++
++@dataclass
++class ArmActionAnchorConfig:
++    """Convert 14 normalized joint observations to the action normalizer's coordinates."""
++
++    scale: list[float]
++    offset: list[float]
++
++
+ @PreTrainedConfig.register_subclass("smolvla")
+ @dataclass
+ class SmolVLAConfig(PreTrainedConfig):
+@@ -43,10 +65,26 @@ class SmolVLAConfig(PreTrainedConfig):
+     # Shorter state and action vectors will be padded
+     max_state_dim: int = 32
+     max_action_dim: int = 32
++    tcp_kinematics: TcpKinematicsConfig | None = None
++    action_tcp_loss: TcpKinematicsConfig | None = None  # Training-only FK on denoised RB-Y1 actions.
++    action_tcp_rotation_weight: float = 0.0  # Mean squared angular error (radians) across the two hands.
++    tcp_rotation_grasp_only: bool = False  # Apply rotation supervision to the annotated picking hand/ticks.
++    relative_arm_anchor: ArmActionAnchorConfig | None = None
++    hand_object_xy_weight: float = 0.0  # Training-only prediction of hand-to-object displacement.
+ 
+     # Image preprocessing
+     resize_imgs_with_padding: tuple[int, int] = (512, 512)
+ 
++    # Normalized (left, top, right, bottom) boxes in the original, correctly oriented images.
++    image_crop_boxes: dict[str, tuple[float, float, float, float]] = field(default_factory=dict)
++    # Append one extra image token sequence per listed camera, after the current camera views.
++    paired_image_keys: list[str] = field(default_factory=list)
++    # Override the crop for appended views only. Otherwise they inherit the camera's crop.
++    paired_image_crop_boxes: dict[str, tuple[float, float, float, float]] = field(default_factory=dict)
++    image_pair_lag: int = 0  # In control frames. Zero duplicates the current view for a matched control.
++
++    offload_paired_activations: bool = True  # Store tensors for backward on CPU when training paired views.
++
+     # Add empty images. Used by smolvla_aloha_sim which adds the empty
+     # left and right wrist cameras in addition to the top camera.
+     empty_cameras: int = 0
+@@ -71,7 +109,13 @@ class SmolVLAConfig(PreTrainedConfig):
+     # Finetuning settings
+     freeze_vision_encoder: bool = True
+     train_expert_only: bool = True
++    tune_last_vision_block: bool = False  # Additionally optimize the final vision transformer block.
++    tune_full_vision_encoder: bool = False  # Optimize the whole vision tower with the action expert.
++    tune_vision_connector: bool = False  # Also optimize the existing visual-to-language projection.
++    last_vision_block_lr_scale: float = 1.0  # Relative to the policy optimizer preset.
+     train_state_proj: bool = True
++    mask_episode_end_actions: bool = False  # Average training loss over recorded action timesteps.
++    weight_rby1_gripper_transitions: bool = False  # Emphasize alignment around binary gripper switches.
+ 
+     # Training presets
+     optimizer_lr: float = 1e-4
+@@ -110,6 +154,20 @@ class SmolVLAConfig(PreTrainedConfig):
+         super().__post_init__()
+ 
+         """Input validation (not exhaustive)."""
++        if not math.isfinite(self.hand_object_xy_weight) or self.hand_object_xy_weight < 0:
++            raise ValueError("hand_object_xy_weight must be finite and nonnegative")
++        if not math.isfinite(self.action_tcp_rotation_weight) or self.action_tcp_rotation_weight < 0:
++            raise ValueError("action_tcp_rotation_weight must be finite and nonnegative")
++        if self.action_tcp_rotation_weight and self.action_tcp_loss is None:
++            raise ValueError("TCP rotation supervision requires action_tcp_loss geometry")
++        if self.tcp_rotation_grasp_only and (not self.action_tcp_rotation_weight or self.hand_object_xy_weight):
++            raise ValueError("Grasp-window rotation needs rotation loss and sequence labels reserved for that loss")
++        if self.tune_full_vision_encoder and (self.tune_last_vision_block or self.freeze_vision_encoder):
++            raise ValueError("Full vision tuning requires freeze_vision_encoder=false and tune_last_vision_block=false")
++        if not math.isfinite(self.last_vision_block_lr_scale) or self.last_vision_block_lr_scale <= 0:
++            raise ValueError("last_vision_block_lr_scale must be finite and positive")
++        if self.last_vision_block_lr_scale != 1 and not self.tune_last_vision_block:
++            raise ValueError("Scaling the final vision block learning rate requires tune_last_vision_block")
+         if self.n_action_steps > self.chunk_size:
+             raise ValueError(
+                 f"The chunk size is the upper bound for the number of action steps per model invocation. Got "
+@@ -121,6 +179,40 @@ class SmolVLAConfig(PreTrainedConfig):
+             )
+ 
+     def validate_features(self) -> None:
++        anchor = self.relative_arm_anchor
++        if anchor is not None:
++            if (len(anchor.scale) != 14 or len(anchor.offset) != 14
++                    or not all(math.isfinite(x) and x > 0 for x in anchor.scale)
++                    or not all(math.isfinite(x) for x in anchor.offset)):
++                raise ValueError("Expected 14 finite RB-Y1 arm offsets and 14 positive finite scales")
++            if (self.adapt_to_pi_aloha or self.action_tcp_loss is not None or self.action_feature.shape[0] != 16
++                    or self.normalization_mapping["STATE"] != NormalizationMode.MEAN_STD
++                    or self.normalization_mapping["ACTION"] != NormalizationMode.MEAN_STD
++                    or (self.rtc_config is not None and self.rtc_config.enabled)):
++                raise ValueError("Relative RB-Y1 arm actions require the standard normalized 16-D action pipeline")
++        if self.action_tcp_loss is not None and (
++            self.adapt_to_pi_aloha or self.normalization_mapping["ACTION"] != NormalizationMode.MEAN_STD
++            or self.action_feature.shape[0] != 16
++        ):
++            raise ValueError("Action TCP loss requires 16 mean/std normalized RB-Y1 action channels")
++        if self.tcp_kinematics is not None and (
++            self.max_state_dim < 22 or self.adapt_to_pi_aloha
++            or self.normalization_mapping["STATE"] != NormalizationMode.MEAN_STD
++        ):
++            raise ValueError("TCP features require mean/std normalized RB-Y1 state and at least 22 internal slots")
++        if self.image_pair_lag < 0 or (self.image_pair_lag and not self.paired_image_keys):
++            raise ValueError("A positive image_pair_lag requires paired_image_keys; negative lags are invalid")
++        if len(set(self.paired_image_keys)) != len(self.paired_image_keys):
++            raise ValueError("paired_image_keys must be unique")
++        unknown = (set(self.paired_image_keys) | set(self.image_crop_boxes)) - self.image_features.keys()
++        if unknown:
++            raise ValueError(f"Unknown camera keys in observation configuration: {sorted(unknown)}")
++        unpaired = self.paired_image_crop_boxes.keys() - set(self.paired_image_keys)
++        if unpaired:
++            raise ValueError(f"Crop overrides require paired image keys: {sorted(unpaired)}")
++        for left, top, right, bottom in (*self.image_crop_boxes.values(), *self.paired_image_crop_boxes.values()):
++            if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
++                raise ValueError("image_crop_boxes must be nonempty normalized xyxy boxes")
+         for i in range(self.empty_cameras):
+             key = f"{OBS_IMAGES}.empty_camera_{i}"
+             empty_camera = PolicyFeature(
+@@ -148,7 +240,7 @@ class SmolVLAConfig(PreTrainedConfig):
+ 
+     @property
+     def observation_delta_indices(self) -> list:
+-        return [0]
++        return [-self.image_pair_lag, 0] if self.image_pair_lag else [0]
+ 
+     @property
+     def action_delta_indices(self) -> list:
+diff --git a/src/lerobot/policies/smolvla/modeling_smolvla.py b/src/lerobot/policies/smolvla/modeling_smolvla.py
+index c611e9ba2..ddaaeda54 100644
+--- a/src/lerobot/policies/smolvla/modeling_smolvla.py
++++ b/src/lerobot/policies/smolvla/modeling_smolvla.py
+@@ -54,11 +54,13 @@ policy = SmolVLAPolicy.from_pretrained("lerobot/smolvla_base")
+ 
+ import math
+ from collections import deque
++from contextlib import nullcontext
+ from typing import TypedDict
+ 
+ import torch
+ import torch.nn.functional as F  # noqa: N812
+ from torch import Tensor, nn
++from torch.utils.checkpoint import checkpoint
+ from typing_extensions import Unpack
+ 
+ from lerobot.policies.pretrained import PreTrainedPolicy
+@@ -168,6 +170,22 @@ def pad_vector(vector, new_dim):
+     return new_vector
+ 
+ 
++def rby1_transition_weights(actions, padding):
++    """Relative loss weight 2 for a switch or its seven preceding frames within this chunk."""
++    if actions.ndim != 3 or actions.shape[-1] != 16:
++        raise ValueError("Expected 16 RB-Y1 actions with binary gripper targets at indices 14 and 15")
++    grippers = actions[..., 14:16]
++    switches = (grippers[:, 1:] != grippers[:, :-1]).any(dim=-1)
++    if padding is not None:
++        valid = ~padding.to(device=actions.device, dtype=torch.bool)
++        switches = switches & valid[:, :-1] & valid[:, 1:]
++    # At timestep t, look for an observed switch in [t, t+7]. Never cross a chunk boundary.
++    switches = F.pad(switches.float(), (1, 7))
++    emphasized = F.max_pool1d(switches.unsqueeze(1), kernel_size=8, stride=1).squeeze(1)
++    weights = 1.0 + emphasized
++    return weights / weights.mean(dim=1, keepdim=True)
++
++
+ def normalize(x, min_val, max_val):
+     return (x - min_val) / (max_val - min_val)
+ 
+@@ -222,6 +240,69 @@ def aloha_gripper_from_angular_inv(value):
+     return normalize(value, min_val=0.4, max_val=1.5)
+ 
+ 
++class TcpKinematics(nn.Module):
++    """Forward kinematics of both seven-joint arms using space-frame revolute axes."""
++
++    def __init__(self, config):
++        super().__init__()
++        # These constants are serialized in the config, including in the very first checkpoint.
++        for name, shape in (("joint_centers", (2, 7, 3)), ("joint_axes", (2, 7, 3)),
++                            ("home_positions", (2, 3)), ("arm_mean", (14,)), ("arm_std", (14,)),
++                            ("tcp_mean", (6,)), ("tcp_std", (6,))):
++            value = torch.tensor(getattr(config, name), dtype=torch.float32)
++            if value.shape != shape or not torch.isfinite(value).all():
++                raise ValueError(f"Invalid TCP parameter {name}, expected finite values of shape {shape}")
++            self.register_buffer(name, value, persistent=False)
++
++    def _arm_angles(self, state):
++        if state.shape[-1] != 16:
++            raise ValueError("TCP kinematics expects the baseline 16-D RB-Y1 state")
++        # Invert the baseline preprocessor's (q - mean) / (std + eps) on the arm channels.
++        angles = state[:, :14].float() * (self.arm_std + 1e-8) + self.arm_mean
++        return angles.reshape(-1, 2, 7, 1)
++
++    def _rotation_quaternions(self, state):
++        # Space-frame joint rotations compose from shoulder to wrist. The common
++        # home-frame rotation cancels from the angle between prediction and target.
++        half_angles = 0.5 * self._arm_angles(state)
++        real = half_angles.cos()
++        imag = half_angles.sin() * self.joint_axes
++        w, v = real[:, :, 0], imag[:, :, 0]
++        for j in range(1, 7):
++            u, z = real[:, :, j], imag[:, :, j]
++            w, v = w * u - (v * z).sum(-1, keepdim=True), w * z + u * v + torch.linalg.cross(v, z)
++        return torch.cat((w, v), dim=-1)
++
++    def rotation_error_squared(self, prediction, target, hand_mask=None):
++        predicted_q = self._rotation_quaternions(prediction)
++        target_q = self._rotation_quaternions(target)
++        # q and -q encode the same orientation. Align hemispheres before taking
++        # the half-chord angle; atan2 avoids acos's singular gradient at identity.
++        dot = (predicted_q * target_q).sum(-1, keepdim=True)
++        target_q = torch.where(dot < 0, -target_q, target_q)
++        angle = 4 * torch.atan2(torch.linalg.vector_norm(predicted_q - target_q, dim=-1),
++                                torch.linalg.vector_norm(predicted_q + target_q, dim=-1))
++        squared = angle.square()
++        if hand_mask is not None:
++            squared = squared * hand_mask.to(squared)
++        return squared.mean(dim=-1)
++
++    def forward(self, state):
++        angles = self._arm_angles(state)
++        sine, cosine = angles.sin(), angles.cos()
++        point = self.home_positions.expand(len(state), -1, -1)
++        # Apply the home-frame joint rotations to each TCP from the wrist back to the shoulder.
++        for j in reversed(range(7)):
++            center = self.joint_centers[:, j]
++            axis = self.joint_axes[:, j].expand_as(point)
++            offset = point - center
++            along_axis = (axis * offset).sum(dim=-1, keepdim=True) * axis
++            point = (center + along_axis + cosine[:, :, j] * (offset - along_axis)
++                     + sine[:, :, j] * torch.linalg.cross(axis, offset))
++        xyz = (point.flatten(1) - self.tcp_mean) / (self.tcp_std + 1e-8)
++        return torch.cat((state, xyz.to(state.dtype)), dim=-1)
++
++
+ class SmolVLAPolicy(PreTrainedPolicy):
+     """Wrapper class around VLAFlowMatching model to train and run inference within LeRobot."""
+ 
+@@ -242,6 +323,11 @@ class SmolVLAPolicy(PreTrainedPolicy):
+         super().__init__(config)
+         config.validate_features()
+         self.config = config
++        self.tcp_kinematics = TcpKinematics(config.tcp_kinematics) if config.tcp_kinematics is not None else None
++        anchor = config.relative_arm_anchor
++        if anchor is not None:
++            self.register_buffer("arm_anchor_scale", torch.tensor(anchor.scale), persistent=False)
++            self.register_buffer("arm_anchor_offset", torch.tensor(anchor.offset), persistent=False)
+         self.init_rtc_processor()
+         self.model = VLAFlowMatching(config, rtc_processor=self.rtc_processor)
+         self.reset()
+@@ -252,6 +338,12 @@ class SmolVLAPolicy(PreTrainedPolicy):
+             ACTION: deque(maxlen=self.config.n_action_steps),
+         }
+ 
++        self._image_history = {
++            key: deque(maxlen=self.config.image_pair_lag + 1)
++            for key in self.config.paired_image_keys
++            if self.config.image_pair_lag
++        }
++
+     def init_rtc_processor(self):
+         """Initialize RTC processor if RTC is enabled in config."""
+         self.rtc_processor = None
+@@ -268,20 +360,27 @@ class SmolVLAPolicy(PreTrainedPolicy):
+             if model_value is not None:
+                 model_value.rtc_processor = self.rtc_processor
+ 
+-    def get_optim_params(self) -> dict:
+-        return self.parameters()
++    def get_optim_params(self):
++        if self.config.last_vision_block_lr_scale == 1:
++            return self.parameters()
++
++        block = self.model.vlm_with_expert.get_vlm_model().vision_model.encoder.layers[-1]
++        vision_params = list(block.parameters())
++        vision_ids = {id(p) for p in vision_params}
++        return [
++            {"params": [p for p in self.parameters() if id(p) not in vision_ids]},
++            {"params": vision_params, "lr": self.config.optimizer_lr * self.config.last_vision_block_lr_scale},
++        ]
+ 
+     def _get_action_chunk(
+         self, batch: dict[str, Tensor], noise: Tensor | None = None, **kwargs: Unpack[ActionSelectKwargs]
+     ) -> Tensor:
+-        # TODO: Check if this for loop is needed.
+-        # Context: In fact, self.queues contains only ACTION field, and in inference, we don't have action in the batch
+-        # In the case of offline inference, we have the action in the batch
+-        # that why without the k != ACTION check, it will raise an error because we are trying to stack
+-        # on an empty container.
+-        for k in batch:
+-            if k in self._queues and k != ACTION:
+-                batch[k] = torch.stack(list(self._queues[k]), dim=1)
++        if self._image_history:
++            batch = batch.copy()
++            for key, history in self._image_history.items():
++                if batch[key].ndim == 4:
++                    # The oldest available frame also implements episode-start padding.
++                    batch[key] = torch.stack((history[0], batch[key]), dim=1)
+ 
+         images, img_masks = self.prepare_images(batch)
+         state = self.prepare_state(batch)
+@@ -295,6 +394,8 @@ class SmolVLAPolicy(PreTrainedPolicy):
+         # Unpad actions
+         original_action_dim = self.config.action_feature.shape[0]
+         actions = actions[:, :, :original_action_dim]
++        if self.config.relative_arm_anchor is not None:
++            actions = torch.cat((actions[..., :14] + self._arm_anchor(batch), actions[..., 14:]), dim=-1)
+ 
+         if self.config.adapt_to_pi_aloha:
+             actions = self._pi_aloha_encode_actions(actions)
+@@ -302,6 +403,11 @@ class SmolVLAPolicy(PreTrainedPolicy):
+         return actions
+ 
+     def _prepare_batch(self, batch: dict[str, Tensor]) -> dict[str, Tensor]:
++        # Called every control tick, including ticks served from the action queue.
++        for key, history in self._image_history.items():
++            img = batch[key]
++            current = img[:, -1] if img.ndim == 5 else img
++            history.append(current.clone())
+         if self.config.adapt_to_pi_aloha:
+             batch[OBS_STATE] = self._pi_aloha_decode_state(batch[OBS_STATE])
+ 
+@@ -375,11 +481,19 @@ class SmolVLAPolicy(PreTrainedPolicy):
+         lang_tokens = batch[f"{OBS_LANGUAGE_TOKENS}"]
+         lang_masks = batch[f"{OBS_LANGUAGE_ATTENTION_MASK}"]
+         actions = self.prepare_action(batch)
+-        actions_is_pad = batch.get("actions_id_pad")
+         loss_dict = {}
+-        losses = self.model.forward(images, img_masks, lang_tokens, lang_masks, state, actions, noise, time)
++        losses = self.model.forward(images, img_masks, lang_tokens, lang_masks, state, actions, noise, time,
++                                    action_padding=batch.get("action_is_pad"),
++                                    hand_object_xy=batch.get("aux_hand_object_xy"), metrics=loss_dict)
+         loss_dict["losses_after_forward"] = losses.clone()
+ 
++        actions_is_pad = batch.get("actions_id_pad")  # Legacy behavior used by existing checkpoints.
++        if self.config.mask_episode_end_actions:
++            actions_is_pad = batch.get("action_is_pad", actions_is_pad)
++            if actions_is_pad is not None and actions_is_pad.shape != losses.shape[:2]:
++                raise ValueError("Expected action padding mask with shape (batch, chunk_size)")
++            if actions_is_pad is not None:
++                actions_is_pad = actions_is_pad.to(device=losses.device, dtype=torch.bool)
+         if actions_is_pad is not None:
+             in_episode_bound = ~actions_is_pad
+             losses = losses * in_episode_bound.unsqueeze(-1)
+@@ -388,6 +502,19 @@ class SmolVLAPolicy(PreTrainedPolicy):
+         # Remove padding
+         losses = losses[:, :, : self.config.max_action_dim]
+         loss_dict["losses_after_rm_padding"] = losses.clone()
++        if self.config.weight_rby1_gripper_transitions:
++            weights = rby1_transition_weights(batch[ACTION], batch.get("action_is_pad"))
++            losses = losses * weights.to(losses.dtype).unsqueeze(-1)
++
++        if self.config.mask_episode_end_actions and actions_is_pad is not None:
++            timestep_losses = losses.mean(dim=-1)
++            counts = in_episode_bound.sum(dim=1)
++            if reduction == "none":
++                result = timestep_losses.sum(dim=1) / counts.clamp_min(1)
++            else:
++                result = timestep_losses.sum() / counts.sum().clamp_min(1)
++            loss_dict["loss"] = result.mean().item()
++            return result, loss_dict
+ 
+         if reduction == "none":
+             # Return per-sample losses (B,) by averaging over time and action dims
+@@ -413,9 +540,28 @@ class SmolVLAPolicy(PreTrainedPolicy):
+             raise ValueError(
+                 f"All image features are missing from the batch. At least one expected. (batch: {batch.keys()}) (image_features:{self.config.image_features})"
+             )
+-        # Preprocess image features present in the batch
+-        for key in present_img_keys:
+-            img = batch[key][:, -1, :, :, :] if batch[key].ndim == 5 else batch[key]
++        views = [
++            (key, batch[key][:, -1] if batch[key].ndim == 5 else batch[key], self.config.image_crop_boxes.get(key))
++            for key in present_img_keys
++        ]
++        for key in self.config.paired_image_keys:
++            img = batch[key]
++            if self.config.image_pair_lag:
++                if img.ndim != 5 or img.shape[1] != 2:
++                    raise ValueError(f"{key} needs [past, current] observations for image_pair_lag")
++                img = img[:, 0]
++            else:
++                img = img[:, -1] if img.ndim == 5 else img
++            crop = self.config.paired_image_crop_boxes.get(key, self.config.image_crop_boxes.get(key))
++            views.append((key, img, crop))
++
++        for key, img, crop in views:
++            if crop is not None:
++                left, top, right, bottom = crop
++                h, w = img.shape[-2:]
++                rows = slice(int(top * h), math.ceil(bottom * h))
++                cols = slice(int(left * w), math.ceil(right * w))
++                img = img[..., rows, cols]
+             if self.config.resize_imgs_with_padding is not None:
+                 img = resize_with_pad(img, *self.config.resize_imgs_with_padding, pad_value=0)
+ 
+@@ -470,15 +616,24 @@ class SmolVLAPolicy(PreTrainedPolicy):
+         return actions
+ 
+     def prepare_state(self, batch):
+-        """Pad state"""
++        """Encode the current state, then pad to the original projection width."""
+         state = batch[OBS_STATE][:, -1, :] if batch[OBS_STATE].ndim > 2 else batch[OBS_STATE]
++        if self.tcp_kinematics is not None:
++            state = self.tcp_kinematics(state)
+         state = pad_vector(state, self.config.max_state_dim)
+         return state
+ 
++    def _arm_anchor(self, batch):
++        # Use the planning observation for every target in this chunk.
++        state = batch[OBS_STATE]
++        current = state[:, -1] if state.ndim == 3 else state
++        return (current[:, :14] * self.arm_anchor_scale + self.arm_anchor_offset).unsqueeze(1)
++
+     def prepare_action(self, batch):
+-        """Pad action"""
+-        actions = pad_vector(batch[ACTION], self.config.max_action_dim)
+-        return actions
++        actions = batch[ACTION]
++        if self.config.relative_arm_anchor is not None:
++            actions = torch.cat((actions[..., :14] - self._arm_anchor(batch), actions[..., 14:]), dim=-1)
++        return pad_vector(actions, self.config.max_action_dim)
+ 
+     def _get_default_peft_targets(self) -> dict[str, any]:
+         """Return default PEFT target modules for SmolVLA fine-tuning."""
+@@ -555,6 +710,7 @@ class VLAFlowMatching(nn.Module):
+     def __init__(self, config: SmolVLAConfig, rtc_processor: RTCProcessor | None = None):
+         super().__init__()
+         self.config = config
++        self.action_tcp = TcpKinematics(config.action_tcp_loss) if config.action_tcp_loss is not None else None
+ 
+         self.vlm_with_expert = SmolVLMWithExpertModel(
+             model_id=self.config.vlm_model_name,
+@@ -591,6 +747,10 @@ class VLAFlowMatching(nn.Module):
+         self.add_image_special_tokens = self.config.add_image_special_tokens
+         self.image_end_token = torch.tensor([self.fake_image_token], dtype=torch.long)
+         self.prefix_length = self.config.prefix_length
++        if config.hand_object_xy_weight:
++            # Preserve the baseline RNG stream when initializing the training-only head.
++            with torch.random.fork_rng(devices=[]):
++                self.hand_object_head = nn.Linear(self.state_proj.out_features, 4)
+         self.rtc_processor = rtc_processor
+ 
+     def _rtc_enabled(self):
+@@ -599,6 +759,13 @@ class VLAFlowMatching(nn.Module):
+     def set_requires_grad(self):
+         for params in self.state_proj.parameters():
+             params.requires_grad = self.config.train_state_proj
++        if self.config.tune_full_vision_encoder:
++            self.vlm_with_expert.get_vlm_model().vision_model.requires_grad_(True)
++        elif self.config.tune_last_vision_block:
++            # Apply after the expert-only setup freezes the VLM. Keep its baseline dropout behavior.
++            self.vlm_with_expert.get_vlm_model().vision_model.encoder.layers[-1].requires_grad_(True)
++        if self.config.tune_vision_connector:
++            self.vlm_with_expert.get_vlm_model().connector.requires_grad_(True)
+ 
+     def sample_noise(self, shape, device):
+         noise = torch.normal(
+@@ -644,8 +811,15 @@ class VLAFlowMatching(nn.Module):
+                 embs.append(image_start_token)
+                 pad_masks.append(image_start_mask)
+ 
+-            img_emb = self.vlm_with_expert.embed_image(img)
+-            img_emb = img_emb
++            if self.config.tune_full_vision_encoder and self.training and torch.is_grad_enabled():
++                # Recompute vision activations in small groups during backward. The loss and optimizer
++                # still use the full batch, and the vision tower processes each image independently.
++                img_emb = torch.cat([
++                    checkpoint(self.vlm_with_expert.embed_image, group, use_reentrant=False)
++                    for group in img.split(4)
++                ], dim=0)
++            else:
++                img_emb = self.vlm_with_expert.embed_image(img)
+ 
+             # Normalize image embeddings
+             img_emb_dim = img_emb.shape[-1]
+@@ -754,7 +928,8 @@ class VLAFlowMatching(nn.Module):
+         return embs, pad_masks, att_masks
+ 
+     def forward(
+-        self, images, img_masks, lang_tokens, lang_masks, state, actions, noise=None, time=None
++        self, images, img_masks, lang_tokens, lang_masks, state, actions, noise=None, time=None, action_padding=None,
++        hand_object_xy=None, metrics=None,
+     ) -> Tensor:
+         """Do a full training forward pass and compute the loss (batch_size x num_steps x num_motors)"""
+         if noise is None:
+@@ -776,19 +951,67 @@ class VLAFlowMatching(nn.Module):
+ 
+         att_2d_masks = make_att_2d_masks(pad_masks, att_masks)
+         position_ids = torch.cumsum(pad_masks, dim=1) - 1
+-        (_, suffix_out), _ = self.vlm_with_expert.forward(
+-            attention_mask=att_2d_masks,
+-            position_ids=position_ids,
+-            past_key_values=None,
+-            inputs_embeds=[prefix_embs, suffix_embs],
+-            use_cache=False,
+-            fill_kv_cache=False,
++        # Paired camera views lengthen the attention sequence. Keep tensors saved for
++        # backward on the host so the full batch still fits the baseline GPU budget.
++        saved_tensors = (
++            torch.autograd.graph.save_on_cpu()
++            if (
++                self.config.paired_image_keys
++                and self.config.offload_paired_activations
++                and prefix_embs.is_cuda
++                and torch.is_grad_enabled()
++            )
++            else nullcontext()
+         )
++        with saved_tensors:
++            (prefix_out, suffix_out), _ = self.vlm_with_expert.forward(
++                attention_mask=att_2d_masks,
++                position_ids=position_ids,
++                past_key_values=None,
++                inputs_embeds=[prefix_embs, suffix_embs],
++                use_cache=False,
++                fill_kv_cache=False,
++            )
+         suffix_out = suffix_out[:, -self.config.chunk_size :]
+         # Original openpi code, upcast attention output
+         suffix_out = suffix_out.to(dtype=torch.float32)
+         v_t = self.action_out_proj(suffix_out)
+         losses = F.mse_loss(u_t, v_t, reduction="none")
++        if self.config.hand_object_xy_weight:
++            if hand_object_xy is None or hand_object_xy.shape != (actions.shape[0], 6):
++                raise ValueError("Expected the training-only aux_hand_object_xy target [batch, 6]")
++            # The last nonpadding prefix token is the current state, contextualized by the
++            # three camera views and instruction. Its attention mask excludes future actions.
++            positions = torch.arange(prefix_pad_masks.shape[1], device=state.device)
++            state_pos = (positions * prefix_pad_masks).amax(dim=1)
++            context = prefix_out[torch.arange(state.shape[0], device=state.device), state_pos]
++            prediction = self.hand_object_head(context.float()).reshape(-1, 2, 2)
++            labels = hand_object_xy.to(prediction).reshape(-1, 2, 3)
++            error = F.smooth_l1_loss(prediction, labels[..., :2] / 0.10, reduction="none").mean(dim=-1)
++            # Unlabelled hands and timesteps contribute zero auxiliary loss.
++            aux = (error * labels[..., 2]).sum(dim=-1)
++            if metrics is not None:
++                metrics["hand_object_xy_loss"] = aux.detach().mean().item()
++            losses = losses + self.config.hand_object_xy_weight * aux[:, None, None]
++        if self.action_tcp is not None:
++            # For x_t = (1-t)*action + t*noise, action = x_t - t*(noise-action).
++            predicted = (x_t[..., :16] - time_expanded * v_t[..., :16]).reshape(-1, 16)
++            target = actions[..., :16].reshape(-1, 16)
++            predicted_xyz = self.action_tcp(predicted)[:, 16:]
++            target_xyz = self.action_tcp(target)[:, 16:]
++            tcp_error = (predicted_xyz - target_xyz).square().mean(dim=-1).reshape(actions.shape[:2])
++            if self.config.action_tcp_rotation_weight:
++                hand_mask = None
++                if self.config.tcp_rotation_grasp_only:
++                    if hand_object_xy is None or hand_object_xy.shape != (*actions.shape[:2], 6):
++                        raise ValueError("Grasp-window rotation requires one pair of hand labels per action tick")
++                    # Only validity bits (right, left) are used. XY coordinates are never policy inputs.
++                    hand_mask = hand_object_xy[..., [2, 5]].reshape(-1, 2)
++                angular_error = self.action_tcp.rotation_error_squared(predicted, target, hand_mask)
++                tcp_error = tcp_error + self.config.action_tcp_rotation_weight * angular_error.reshape_as(tcp_error)
++            if action_padding is not None:
++                tcp_error = tcp_error.masked_fill(action_padding.to(device=losses.device, dtype=torch.bool), 0.0)
++            losses = losses + tcp_error.unsqueeze(-1)
+         return losses
+ 
+     def sample_actions(

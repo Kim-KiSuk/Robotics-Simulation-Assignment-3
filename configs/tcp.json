@@ -1,0 +1,469 @@
+{
+  "dataset": {
+    "repo_id": "local/RBY1-T1-T10-Oracle",
+    "root": "${VLA_DATASET_ROOT}",
+    "episodes": null,
+    "image_transforms": {
+      "enable": false,
+      "max_num_transforms": 3,
+      "random_order": false,
+      "tfs": {
+        "brightness": {
+          "weight": 1.0,
+          "type": "ColorJitter",
+          "kwargs": {
+            "brightness": [
+              0.8,
+              1.2
+            ]
+          }
+        },
+        "contrast": {
+          "weight": 1.0,
+          "type": "ColorJitter",
+          "kwargs": {
+            "contrast": [
+              0.8,
+              1.2
+            ]
+          }
+        },
+        "saturation": {
+          "weight": 1.0,
+          "type": "ColorJitter",
+          "kwargs": {
+            "saturation": [
+              0.5,
+              1.5
+            ]
+          }
+        },
+        "hue": {
+          "weight": 1.0,
+          "type": "ColorJitter",
+          "kwargs": {
+            "hue": [
+              -0.05,
+              0.05
+            ]
+          }
+        },
+        "sharpness": {
+          "weight": 1.0,
+          "type": "SharpnessJitter",
+          "kwargs": {
+            "sharpness": [
+              0.5,
+              1.5
+            ]
+          }
+        },
+        "affine": {
+          "weight": 1.0,
+          "type": "RandomAffine",
+          "kwargs": {
+            "degrees": [
+              -5.0,
+              5.0
+            ],
+            "translate": [
+              0.05,
+              0.05
+            ]
+          }
+        }
+      }
+    },
+    "revision": null,
+    "use_imagenet_stats": true,
+    "video_backend": "torchcodec",
+    "streaming": false
+  },
+  "env": null,
+  "policy": {
+    "type": "smolvla",
+    "n_obs_steps": 1,
+    "input_features": {
+      "observation.state": {
+        "type": "STATE",
+        "shape": [
+          6
+        ]
+      },
+      "observation.images.camera1": {
+        "type": "VISUAL",
+        "shape": [
+          3,
+          256,
+          256
+        ]
+      },
+      "observation.images.camera2": {
+        "type": "VISUAL",
+        "shape": [
+          3,
+          256,
+          256
+        ]
+      },
+      "observation.images.camera3": {
+        "type": "VISUAL",
+        "shape": [
+          3,
+          256,
+          256
+        ]
+      }
+    },
+    "output_features": {
+      "action": {
+        "type": "ACTION",
+        "shape": [
+          16
+        ]
+      }
+    },
+    "device": "cuda",
+    "use_amp": false,
+    "use_peft": false,
+    "push_to_hub": false,
+    "repo_id": null,
+    "private": null,
+    "tags": null,
+    "license": null,
+    "pretrained_path": "lerobot/smolvla_base",
+    "chunk_size": 50,
+    "n_action_steps": 50,
+    "normalization_mapping": {
+      "VISUAL": "IDENTITY",
+      "STATE": "MEAN_STD",
+      "ACTION": "MEAN_STD"
+    },
+    "max_state_dim": 32,
+    "max_action_dim": 32,
+    "tcp_kinematics": null,
+    "action_tcp_loss": {
+      "joint_centers": [
+        [
+          [
+            0.19475000120499114,
+            -0.2199999988079071,
+            1.3178168764304206
+          ],
+          [
+            0.19475000120499114,
+            -0.2199999988079071,
+            1.3178168764304206
+          ],
+          [
+            0.19475000120499114,
+            -0.2199999988079071,
+            1.3178168764304206
+          ],
+          [
+            0.08359679067397575,
+            -0.21999999880790708,
+            1.0632938716928693
+          ],
+          [
+            -0.07125000334839408,
+            -0.21999999880790705,
+            0.857091358189352
+          ],
+          [
+            -0.07125000334839408,
+            -0.21999999880790705,
+            0.857091358189352
+          ],
+          [
+            -0.07125000334839408,
+            -0.21999999880790705,
+            0.857091358189352
+          ]
+        ],
+        [
+          [
+            0.19475000120499114,
+            0.2199999988079071,
+            1.3178168764304206
+          ],
+          [
+            0.19475000120499114,
+            0.2199999988079071,
+            1.3178168764304206
+          ],
+          [
+            0.19475000120499114,
+            0.2199999988079071,
+            1.3178168764304206
+          ],
+          [
+            0.08359679067397574,
+            0.21999999880790708,
+            1.0632938716928693
+          ],
+          [
+            -0.0712500033483941,
+            0.21999999880790705,
+            0.857091358189352
+          ],
+          [
+            -0.0712500033483941,
+            0.21999999880790705,
+            0.857091358189352
+          ],
+          [
+            -0.0712500033483941,
+            0.21999999880790705,
+            0.857091358189352
+          ]
+        ]
+      ],
+      "joint_axes": [
+        [
+          [
+            -0.17101006116498185,
+            0.9396926092013742,
+            -0.29619817553905153
+          ],
+          [
+            0.8660254016890689,
+            2.7755575615628914e-17,
+            -0.5000000036292874
+          ],
+          [
+            0.5000000036292873,
+            -1.1102230246251565e-16,
+            0.8660254016890687
+          ],
+          [
+            0.0,
+            1.0000000000000002,
+            0.0
+          ],
+          [
+            0.5000000036292873,
+            -1.1102230246251565e-16,
+            0.8660254016890687
+          ],
+          [
+            0.0,
+            1.0000000000000002,
+            0.0
+          ],
+          [
+            0.5000000036292873,
+            -1.1102230246251565e-16,
+            0.8660254016890687
+          ]
+        ],
+        [
+          [
+            0.17101011647150904,
+            0.9396926092013742,
+            0.2961981436078129
+          ],
+          [
+            0.8660254016890687,
+            2.7755575615628914e-17,
+            -0.5000000036292873
+          ],
+          [
+            0.5000000036292873,
+            1.1102230246251565e-16,
+            0.8660254016890688
+          ],
+          [
+            5.551115123125783e-17,
+            1.0000000000000002,
+            5.551115123125783e-17
+          ],
+          [
+            0.5000000036292873,
+            1.1102230246251565e-16,
+            0.8660254016890688
+          ],
+          [
+            5.551115123125783e-17,
+            1.0000000000000002,
+            5.551115123125783e-17
+          ],
+          [
+            0.5000000036292873,
+            1.1102230246251565e-16,
+            0.8660254016890688
+          ]
+        ]
+      ],
+      "home_positions": [
+        [
+          -0.18655000604497265,
+          -0.21999999880790702,
+          0.6573858973388187
+        ],
+        [
+          -0.18655000604497268,
+          0.21999999880790702,
+          0.6573858973388187
+        ]
+      ],
+      "arm_mean": [
+        0.05191116209513805,
+        -1.091843754692914,
+        -0.12251668123763838,
+        -1.9520531334738416,
+        1.4254858063378597,
+        -1.1297714730368837,
+        -0.2971696049664758,
+        -0.4718777503406051,
+        1.0848778773111005,
+        -0.3314464500004983,
+        -1.8662207099975516,
+        -1.792997111855616,
+        -1.081732242249178,
+        0.4581359578561906
+      ],
+      "arm_std": [
+        0.5216299173807804,
+        0.2478754984950662,
+        0.3810654298148971,
+        0.25189356219083725,
+        0.29169805559566175,
+        0.22533301560073185,
+        0.5362928809555224,
+        0.741617764091805,
+        0.5792179870284835,
+        0.7267177942888599,
+        0.3671782842838127,
+        0.5832602677850907,
+        0.434898218754902,
+        0.7887385682477667
+      ],
+      "tcp_mean": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "tcp_std": [
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1
+      ]
+    },
+    "action_tcp_rotation_weight": 0.0,
+    "tcp_rotation_grasp_only": false,
+    "relative_arm_anchor": null,
+    "hand_object_xy_weight": 0.0,
+    "resize_imgs_with_padding": [
+      512,
+      512
+    ],
+    "image_crop_boxes": {},
+    "paired_image_keys": [],
+    "paired_image_crop_boxes": {},
+    "image_pair_lag": 0,
+    "offload_paired_activations": true,
+    "empty_cameras": 0,
+    "adapt_to_pi_aloha": false,
+    "use_delta_joint_actions_aloha": false,
+    "tokenizer_max_length": 48,
+    "num_steps": 10,
+    "use_cache": true,
+    "freeze_vision_encoder": true,
+    "train_expert_only": true,
+    "tune_last_vision_block": false,
+    "tune_full_vision_encoder": false,
+    "tune_vision_connector": false,
+    "last_vision_block_lr_scale": 1.0,
+    "train_state_proj": true,
+    "mask_episode_end_actions": false,
+    "weight_rby1_gripper_transitions": false,
+    "optimizer_lr": 0.0001,
+    "optimizer_betas": [
+      0.9,
+      0.95
+    ],
+    "optimizer_eps": 1e-08,
+    "optimizer_weight_decay": 1e-10,
+    "optimizer_grad_clip_norm": 10.0,
+    "scheduler_warmup_steps": 1000,
+    "scheduler_decay_steps": 25000,
+    "scheduler_decay_lr": 2.5e-06,
+    "vlm_model_name": "HuggingFaceTB/SmolVLM2-500M-Video-Instruct",
+    "load_vlm_weights": true,
+    "add_image_special_tokens": false,
+    "attention_mode": "cross_attn",
+    "prefix_length": 0,
+    "pad_language_to": "max_length",
+    "num_expert_layers": 0,
+    "num_vlm_layers": 16,
+    "self_attn_every_n_layers": 2,
+    "expert_width_multiplier": 0.75,
+    "min_period": 0.004,
+    "max_period": 4.0,
+    "rtc_config": null
+  },
+  "output_dir": "runs/tcp",
+  "job_name": "smolvla",
+  "resume": false,
+  "seed": 1000,
+  "num_workers": 4,
+  "batch_size": 16,
+  "steps": 25000,
+  "eval_freq": 20000,
+  "log_freq": 100,
+  "tolerance_s": 0.0001,
+  "save_checkpoint": true,
+  "save_freq": 5000,
+  "use_policy_training_preset": true,
+  "optimizer": {
+    "type": "adamw",
+    "lr": 0.0001,
+    "weight_decay": 1e-10,
+    "grad_clip_norm": 10.0,
+    "betas": [
+      0.9,
+      0.95
+    ],
+    "eps": 1e-08
+  },
+  "scheduler": {
+    "type": "cosine_decay_with_warmup",
+    "num_warmup_steps": 1000,
+    "num_decay_steps": 25000,
+    "peak_lr": 0.0001,
+    "decay_lr": 2.5e-06
+  },
+  "eval": {
+    "n_episodes": 50,
+    "batch_size": 50,
+    "use_async_envs": false
+  },
+  "wandb": {
+    "enable": false,
+    "disable_artifact": false,
+    "project": "lerobot",
+    "entity": null,
+    "notes": null,
+    "run_id": null,
+    "mode": null
+  },
+  "peft": null,
+  "use_rabc": false,
+  "rabc_progress_path": null,
+  "rabc_kappa": 0.01,
+  "rabc_epsilon": 1e-06,
+  "rabc_head_mode": "sparse",
+  "rename_map": {
+    "observation.images.front": "observation.images.camera1",
+    "observation.images.left": "observation.images.camera2",
+    "observation.images.right": "observation.images.camera3"
+  },
+  "checkpoint_path": null
+}

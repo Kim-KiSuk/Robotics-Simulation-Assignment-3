@@ -1,0 +1,12 @@
+.work/
+models/
+runs/
+*.safetensors
+*.tar
+*.tar.gz
+*.zip
+*.npz
+__pycache__/
+*.pyc
+.env
+~$*

@@ -1,0 +1,472 @@
+diff --git a/vla_lab/eval_smolvla.sh b/vla_lab/eval_smolvla.sh
+index 57ed1ec..999e922 100755
+--- a/vla_lab/eval_smolvla.sh
++++ b/vla_lab/eval_smolvla.sh
+@@ -19,7 +19,7 @@ done
+ [[ -n "$OUTPUT" ]] || { echo "--output is required" >&2; exit 2; }
+ for T in $TASKS; do
+     "$RBY_PROJECT_DIR/run_python.sh" "$RBY_PROJECT_DIR/vla_lab/scripts/eval_smolvla.py" --task "$T" "${ARGS[@]}" \
+-        2>&1 | grep --line-buffered -E "^(POLICY|\[T|TASK_SUMMARY)|Error|Traceback" || true
++        2>&1 | grep --line-buffered -E "^(POLICY|\[T|TASK_SUMMARY)|Error|Traceback"
+     [[ -f "$OUTPUT/$T/summary.json" ]] || { echo "evaluation of $T failed (no $OUTPUT/$T/summary.json)" >&2; exit 1; }
+ done
+ "$RBY_PROJECT_DIR/run_python.sh" "$RBY_PROJECT_DIR/vla_lab/scripts/eval_summary.py" --output "$OUTPUT"
+diff --git a/vla_lab/scripts/eval_summary.py b/vla_lab/scripts/eval_summary.py
+index f64726a..13a3cb4 100644
+--- a/vla_lab/scripts/eval_summary.py
++++ b/vla_lab/scripts/eval_summary.py
+@@ -37,7 +37,8 @@ def main():
+     macro = sum(r["rate"] for r in rows) / len(rows) if rows else 0.0
+     print(f"macro average over {len(rows)} tasks: {100 * macro:.1f}%  (total {sum(r['successes'] for r in rows)}/{sum(r['episodes'] for r in rows)})")
+     (root / "results.json").write_text(json.dumps({"tasks": rows, "macro_average": macro,
+-                                                   "eval_minutes": round(sum(r["wall_minutes"] for r in rows), 1)}, indent=2))
++                                                   "eval_minutes": (round(sum(r["wall_minutes"] for r in rows), 1)
++                                                        if all(r["wall_minutes"] is not None for r in rows) else None)}, indent=2))
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/vla_lab/scripts/sim_env.py b/vla_lab/scripts/sim_env.py
+index 5c841f3..8a2a01a 100644
+--- a/vla_lab/scripts/sim_env.py
++++ b/vla_lab/scripts/sim_env.py
+@@ -15,6 +15,7 @@ Layout seed: reset(seed) draws the layout with numpy default_rng(seed), so one s
+ gives the same initial object poses (the collector draws all resets from one RNG instead).
+ """
+ import hashlib
++import time
+ from pathlib import Path
+ 
+ import numpy as np
+@@ -304,20 +305,39 @@ class TaskEnv:
+         self.time = measured
+ 
+     def capture(self):
+-        for _ in range(4):
++        physics_time = float(self.world.current_time)
++        # A cold RTX renderer can compile shaders for several seconds after a driver update.
++        timeout = 120.0 if self.time == 0.0 else 5.0
++        deadline = time.monotonic() + timeout
++        while True:
+             og.Controller.evaluate_sync(graph_id=og.Controller.graph("/Render/PostProcess/SDGPipeline"))
++            images = {}
+             times = []
+-            for clock in self.clocks.values():
+-                v = clock.get_data()
+-                times.append(self.clock_interface.get_sim_time_at_time((v["referenceTimeNumerator"], v["referenceTimeDenominator"])))
+-            times = np.array(times, dtype=np.float64)
+-            if np.max(np.abs(times - float(self.world.current_time))) < 1e-5:
+-                return {
+-                    k: (np.rot90(np.asarray(v.get_data())[..., :3], 2) if self.camera_flip[k] else np.asarray(v.get_data())[..., :3]).copy()
+-                    for k, v in self.annotators.items()
+-                }, times - self.time_origin
+-            self.world.render()
+-        raise RuntimeError(f"RGB/state clock mismatch: camera={times}, physics={self.world.current_time}")
++            for name, clock in self.clocks.items():
++                stamp = clock.get_data()
++                # Isaac returns the current physics time for a 0/0 reference, even before RGB exists.
++                if not isinstance(stamp, dict) or not stamp.get("referenceTimeDenominator"):
++                    reason = f"{name}: missing camera timestamp"
++                    break
++                t = self.clock_interface.get_sim_time_at_time((stamp["referenceTimeNumerator"], stamp["referenceTimeDenominator"]))
++                if not np.isfinite(t) or abs(t - physics_time) >= 1e-5:
++                    reason = f"{name}: camera time {t}, expected {physics_time}"
++                    break
++                frame = np.asarray(self.annotators[name].get_data())
++                width, height = self.camera_sizes[name]
++                if frame.shape not in ((height, width, 3), (height, width, 4)) or frame.dtype != np.uint8:
++                    reason = f"{name}: RGB buffer has shape {frame.shape} and dtype {frame.dtype}"
++                    break
++                rgb = frame[..., :3]
++                images[name] = (np.rot90(rgb, 2) if self.camera_flip[name] else rgb).copy()
++                times.append(t)
++            else:
++                return images, np.asarray(times, dtype=np.float64) - self.time_origin
++            if time.monotonic() >= deadline:
++                raise RuntimeError(f"{self.task} seed {self.seed}: camera capture at {physics_time}s timed out after {timeout:g}s ({reason})")
++            self.world.render()  # Refresh camera buffers at the same physics step.
++            if self.time == 0.0:
++                time.sleep(0.01)
+ 
+     def front_image(self):
+         return np.asarray(self.front.get_data())[..., :3].copy() if self.front is not None else None
+diff --git a/vla_lab/scripts/vram_monitor.py b/vla_lab/scripts/vram_monitor.py
+index aea3542..2b35428 100644
+--- a/vla_lab/scripts/vram_monitor.py
++++ b/vla_lab/scripts/vram_monitor.py
+@@ -45,9 +45,18 @@ def main():
+     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+     p.add_argument("--out", type=Path)
+     p.add_argument("--summary", type=Path)
++    p.add_argument("--verify-limit-mib", type=int, help="verify the highest sampled total across the supplied CSV logs")
+     p.add_argument("--interval", type=float, default=1.0)
+     p.add_argument("cmd", nargs=argparse.REMAINDER)
+     a = p.parse_args()
++    if a.verify_limit_mib is not None:
++        if not a.cmd or not all(Path(log).is_file() for log in a.cmd):
++            p.error("expected existing nvidia-smi CSV logs")
++        peak = max(summary(log)["peak_total_mib"] for log in a.cmd)
++        print(f"nvidia-smi peak across {len(a.cmd)} logs: {peak} MiB (budget {a.verify_limit_mib} MiB)")
++        if not 0 < peak <= a.verify_limit_mib:
++            sys.exit("Measured VRAM exceeded the budget or no GPU usage was recorded")
++        return
+     if a.summary:
+         print(summary(a.summary))
+         return
+diff --git a/vla_lab/train_smolvla.sh b/vla_lab/train_smolvla.sh
+index 9bc14d0..dfab374 100755
+--- a/vla_lab/train_smolvla.sh
++++ b/vla_lab/train_smolvla.sh
+@@ -4,10 +4,15 @@
+ # Every argument is passed to lerobot-train and overrides the defaults below, e.g. --steps=300 for a
+ # short test. The run is capped at 7.0 GB of PyTorch memory (process total ~7.5 GB, see the manual).
+ set -euo pipefail
++max_vram_gb=7.0
++if [[ "${1:-}" == "--max-vram-gb" ]]; then
++    max_vram_gb="$2"
++    shift 2
++fi
+ RBY_PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+ DATASET_ROOT="${VLA_DATASET_ROOT:-${RBY1_DATASETS_ROOT:-$HOME/datasets}/vla_lab/merged/RBY1-T1-T10-Oracle}"
+ export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"   # smolvla_base and SmolVLM2 come from the local HF cache
+-exec "$RBY_PROJECT_DIR/run_python.sh" "$RBY_PROJECT_DIR/vla_lab/scripts/train_smolvla.py" --max-vram-gb 7.0 -- \
++exec "$RBY_PROJECT_DIR/run_python.sh" "$RBY_PROJECT_DIR/vla_lab/scripts/train_smolvla.py" --max-vram-gb "$max_vram_gb" -- \
+     --policy.path=lerobot/smolvla_base \
+     --policy.device=cuda \
+     --policy.push_to_hub=false \
+diff --git a/vla_lab/scripts/eval_resume.py b/vla_lab/scripts/eval_resume.py
+new file mode 100644
+index 0000000..97d5081
+--- /dev/null
++++ b/vla_lab/scripts/eval_resume.py
+@@ -0,0 +1,56 @@
++"""Episode-level recovery for interrupted SmolVLA evaluations."""
++import json
++import zipfile
++import zlib
++
++import numpy as np
++
++
++def write_json(path, data):
++    temp = path.with_suffix(".json.tmp")
++    temp.write_text(json.dumps(data, indent=2))
++    temp.replace(path)
++
++
++def restore_episodes(out, task, seeds, horizon, fps):
++    # Legacy evaluators committed episodes.json only after the last seed of a task.
++    records = {}
++    records_path = out / "episodes.json"
++    if records_path.is_file():
++        try:
++            records = {r["seed"]: r for r in json.loads(records_path.read_text())}
++        except json.JSONDecodeError:
++            pass
++    restored = {}
++    for seed in seeds:
++        file = out / f"episode_seed{seed}.npz"
++        if not file.is_file():
++            continue
++        try:
++            with np.load(file, allow_pickle=False) as z:
++                success = bool(z["success"].item())
++                n = len(z["actions"])
++                steps = n + int(success)  # success is checked before the next action
++                if len(z["trace"]) != n or steps > horizon or (not success and steps != horizon):
++                    raise ValueError("incomplete trajectory")
++                json.loads(z["landmarks"].item())
++                record = json.loads(z["record"].item()) if "record" in z else records.get(seed)
++                if record is None:
++                    record = dict(task=task, seed=seed, success=success, steps=steps,
++                                  sim_seconds=round(steps / fps, 2), wall_seconds=None, self_contact_frames=None)
++                if (record["task"], record["seed"], record["success"], record["steps"]) != (task, seed, success, steps):
++                    raise ValueError("episode metadata mismatch")
++                restored[seed] = record
++        except (ValueError, KeyError, EOFError, OSError, zipfile.BadZipFile, zlib.error) as exc:
++            print(f"[{task}] repeating incomplete seed {seed}: {exc}", flush=True)
++    return restored
++
++
++def saved_videos(out, task, records):
++    kept = {"success": None, "failure": None}
++    for seed, r in records.items():
++        key = "success" if r["success"] else "failure"
++        name = f"{task}_{key}_seed{seed}.mp4"
++        if kept[key] is None and (out / name).is_file():
++            kept[key] = name
++    return kept
+diff --git a/vla_lab/scripts/eval_smolvla.py b/vla_lab/scripts/eval_smolvla.py
+index 378c511..a13e045 100644
+--- a/vla_lab/scripts/eval_smolvla.py
++++ b/vla_lab/scripts/eval_smolvla.py
+@@ -10,6 +10,7 @@ its 16-D action is applied as in the collector: arm joint targets directly, grip
+ open/close command of the slew-limited fingers.
+ """
+ import argparse
++import fcntl
+ import json
+ import sys
+ import time
+@@ -29,12 +30,50 @@ p.add_argument("--horizons", type=Path, default=paths.ROOT / "vla_lab/eval_horiz
+ p.add_argument("--device", default="cuda")
+ p.add_argument("--no-video", action="store_true", help="do not keep one success and one failure video")
+ p.add_argument("--n-action-steps", type=int, help="execute this many actions of each 50-step chunk before re-planning (default: checkpoint config)")
++p.add_argument("--resume", action="store_true", help="reuse complete episodes in this evaluation folder")
+ a = p.parse_args()
+-
+ seeds = json.loads((a.seeds_dir / f"{a.task}.json").read_text())["seeds"][: a.episodes]
+ horizon = int(json.loads(a.horizons.read_text())[a.task])
+ out = (a.output.expanduser().resolve() / a.task)
+ out.mkdir(parents=True, exist_ok=True)
++from eval_resume import restore_episodes, saved_videos, write_json
++
++lock = (out / ".eval.lock").open("a")
++try:
++    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
++except BlockingIOError:
++    p.error(f"another evaluator is writing {out}")
++policy_dir = a.policy_path.expanduser().resolve()
++settings = {"task": a.task, "policy_path": str(policy_dir), "seeds": seeds, "horizon_steps": horizon,
++            "n_action_steps": a.n_action_steps or json.loads((policy_dir / "config.json").read_text())["n_action_steps"]}
++manifest = out / "eval_settings.json"
++summary_path = out / "summary.json"
++existing = {}
++if manifest.exists() and json.loads(manifest.read_text()) != settings:
++    p.error(f"saved settings differ from this run in {out}; use another output folder")
++if a.resume:
++    existing = restore_episodes(out, a.task, seeds, horizon, fps=15)
++    if summary_path.exists():
++        try:
++            old = json.loads(summary_path.read_text())
++        except json.JSONDecodeError:
++            old = {}
++        if old:
++            if (Path(old["policy_path"]).resolve() != policy_dir or old["horizon_steps"] != horizon
++                    or old["seeds"] != [seeds[0], seeds[-1]]):
++                p.error(f"saved task summary differs from this run in {out}")
++            if len(existing) == old["episodes"] == len(seeds) and old["successes"] == sum(r["success"] for r in existing.values()):
++                index = out / "episodes.json"
++                try:
++                    indexed = json.loads(index.read_text())
++                except (FileNotFoundError, json.JSONDecodeError):
++                    indexed = []
++                if indexed != list(existing.values()):
++                    write_json(index, list(existing.values()))
++                print(f"[{a.task}] already complete ({len(seeds)} episodes)", flush=True)
++                sys.exit(0)
++    print(f"[{a.task}] resuming with {len(existing)}/{len(seeds)} complete episodes", flush=True)
++write_json(manifest, settings)
+ paths.prepare_assets()
+ 
+ import pinocchio  # noqa: F401  (import before Isaac Sim, as in the collector)
+@@ -105,9 +144,12 @@ def landmarks():
+ 
+ 
+ results = []
+-kept = {"success": None, "failure": None}
++kept = saved_videos(out, a.task, existing)
+ t_all = time.monotonic()
+ for i, seed in enumerate(seeds):
++    if seed in existing:
++        results.append(existing[seed])
++        continue
+     env.reset(seed)
+     marks = landmarks()
+     policy.reset()
+@@ -142,8 +184,7 @@ for i, seed in enumerate(seeds):
+     rec = {"task": a.task, "seed": seed, "success": success, "steps": steps, "sim_seconds": round(steps / sim_env.FPS, 2),
+            "wall_seconds": round(wall, 1), "self_contact_frames": self_contact}
+     results.append(rec)
+-    np.savez_compressed(out / f"episode_seed{seed}.npz", actions=np.array(actions, dtype=np.float32),
+-                        trace=np.array([json.dumps(r) for r in trace]), landmarks=json.dumps(marks), success=success)
++    # Commit the trajectory and its full metrics together, after finalizing its video.
+     if writer is not None:
+         writer.close()
+         key = "success" if success else "failure"
+@@ -153,15 +194,27 @@ for i, seed in enumerate(seeds):
+             kept[key] = dest.name
+         elif writer.path.exists():
+             writer.path.unlink()
++    episode_path = out / f"episode_seed{seed}.npz"
++    temp_path = episode_path.with_suffix(".npz.tmp")
++    with temp_path.open("wb") as f:
++        np.savez_compressed(f, actions=np.array(actions, dtype=np.float32),
++                            trace=np.array([json.dumps(r) for r in trace]), landmarks=json.dumps(marks),
++                            success=success, record=json.dumps(rec))
++    temp_path.replace(episode_path)
+     done = sum(r["success"] for r in results)
+     print(f"[{a.task}] episode {i + 1}/{len(seeds)} seed {seed}: {'SUCCESS' if success else 'fail'} "
+           f"({steps} steps, {wall:.0f} s) | {done}/{i + 1}", flush=True)
+ 
++missing_contacts = sum(r["self_contact_frames"] is None for r in results)
++missing_times = sum(r["wall_seconds"] is None for r in results)
++wall_seconds = time.monotonic() - t_all + sum(r["wall_seconds"] or 0 for r in existing.values())
+ summary = {"task": a.task, "instruction": instruction, "policy_path": str(a.policy_path), "episodes": len(results),
+            "successes": sum(r["success"] for r in results),
+-           "episodes_with_self_contact": sum(bool(r["self_contact_frames"]) for r in results), "horizon_steps": horizon, "seeds": [seeds[0], seeds[-1]],
+-           "wall_minutes": round((time.monotonic() - t_all) / 60, 1), "videos": kept}
+-(out / "episodes.json").write_text(json.dumps(results, indent=2))
+-(out / "summary.json").write_text(json.dumps(summary, indent=2))
++           "episodes_with_self_contact": None if missing_contacts else sum(bool(r["self_contact_frames"]) for r in results), "horizon_steps": horizon, "seeds": [seeds[0], seeds[-1]],
++           "wall_minutes": None if missing_times else round(wall_seconds / 60, 1), "videos": kept}
++if missing_contacts or missing_times:
++    summary.update(episodes_missing_contact_history=missing_contacts, episodes_missing_wall_time=missing_times)
++write_json(out / "episodes.json", results)
++write_json(summary_path, summary)
+ print("TASK_SUMMARY", json.dumps(summary), flush=True)
+ app.close()
+diff --git a/vla_lab/scripts/tcp_policy_config.py b/vla_lab/scripts/tcp_policy_config.py
+new file mode 100644
+index 0000000..d97589f
+--- /dev/null
++++ b/vla_lab/scripts/tcp_policy_config.py
+@@ -0,0 +1,58 @@
++"""Export fixed RB-Y1 geometry and training-only statistics for policy-internal TCP features."""
++import argparse
++import json
++from pathlib import Path
++
++import numpy as np
++import pinocchio as pin
++import pyarrow.parquet as pq
++
++from kinematics import build_rby
++from rby1_format import NAMES
++from tcp_observation import TcpObservation
++
++
++def tcp_config(root, *, action_loss=False):
++    state_key = "action" if action_loss else "observation.state"
++    info = json.loads((root / "meta/info.json").read_text())
++    if info["features"][state_key]["names"] != NAMES:
++        raise ValueError(f"Expected 16 RB-Y1 channels in {state_key}")
++    state_stats = json.loads((root / "meta/stats.json").read_text())[state_key]
++    robot = build_rby()
++    q0 = pin.neutral(robot.model)
++    robot.fk(q0)
++    pin.computeJointJacobians(robot.model, robot.data, q0)
++    centers, axes, homes = [], [], []
++    for side in ("right", "left"):
++        ids = [robot.model.getJointId(f"{side}_arm_{j}") for j in range(7)]
++        frame = robot.frame[side]
++        jac = pin.getFrameJacobian(robot.model, robot.data, frame, pin.LOCAL_WORLD_ALIGNED)
++        axes.append([jac[3:, robot.model.joints[j].idx_v].tolist() for j in ids])
++        centers.append([robot.data.oMi[j].translation.tolist() for j in ids])
++        homes.append(robot.pose(side).translation.tolist())
++
++    geometry = dict(joint_centers=centers, joint_axes=axes, home_positions=homes,
++                    arm_mean=state_stats["mean"][:14], arm_std=state_stats["std"][:14])
++    if action_loss:
++        # A Cartesian discrepancy of 10 cm on one axis has unit normalized error on that axis.
++        return dict(**geometry, tcp_mean=[0.0] * 6, tcp_std=[0.10] * 6)
++
++    # Use only the original training observations; no simulator rollouts or evaluation seeds.
++    extend = TcpObservation(robot)
++    samples = []
++    for path in sorted((root / "data").rglob("*.parquet")):
++        for batch in pq.ParquetFile(path).iter_batches(columns=[state_key], batch_size=8192):
++            states = np.stack(batch.column(0).to_numpy(zero_copy_only=False))
++            samples.append(extend(states)[:, 16:].copy())
++    xyz = np.concatenate(samples).astype(np.float64)
++    if len(xyz) != info["total_frames"]:
++        raise ValueError("Training row count disagrees with the dataset metadata")
++    return dict(**geometry, tcp_mean=xyz.mean(axis=0).tolist(), tcp_std=xyz.std(axis=0).tolist())
++
++
++if __name__ == "__main__":
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("root", type=Path)
++    parser.add_argument("--action-loss", action="store_true")
++    args = parser.parse_args()
++    print(json.dumps(tcp_config(args.root, action_loss=args.action_loss)))
+diff --git a/vla_lab/scripts/tcp_observation.py b/vla_lab/scripts/tcp_observation.py
+new file mode 100644
+index 0000000..f7e91f3
+--- /dev/null
++++ b/vla_lab/scripts/tcp_observation.py
+@@ -0,0 +1,27 @@
++"""RB-Y1 state with right then left grasp-center positions, in base-frame meters."""
++import numpy as np
++import pinocchio as pin
++
++from rby1_format import NAMES
++
++TCP_NAMES = [f"{side}_tcp_{axis}" for side in ("right", "left") for axis in "xyz"]
++
++
++class TcpObservation:
++    def __init__(self, robot):
++        self.robot = robot
++        model = robot.model
++        self.q = pin.neutral(model)
++        self.arm_indices = [model.joints[model.getJointId(name)].idx_q for name in NAMES[:14]]
++        self.frames = [robot.frame[side] for side in ("right", "left")]
++
++    def __call__(self, states):
++        """Extend raw state16 rows using only the measured arm angles for that row."""
++        out = np.empty((len(states), len(NAMES) + len(TCP_NAMES)), dtype=np.float32)
++        out[:, :16] = states
++        for row in out:
++            self.q[self.arm_indices] = row[:14]
++            self.robot.fk(self.q)
++            for frame, start in zip(self.frames, (16, 19), strict=True):
++                row[start:start + 3] = self.robot.data.oMf[frame].translation
++        return out
+diff --git a/vla_lab/scripts/compare_grasp_alignment.py b/vla_lab/scripts/compare_grasp_alignment.py
+new file mode 100644
+index 0000000..b70187a
+--- /dev/null
++++ b/vla_lab/scripts/compare_grasp_alignment.py
+@@ -0,0 +1,52 @@
++"""Measure T3 horizontal TCP-to-ketchup distance at the first sustained left-hand close."""
++import argparse
++import json
++from pathlib import Path
++
++import numpy as np
++
++
++def report(root, all_seeds=False, required_successes=400):
++    analysis = json.loads((root / "failure_analysis.json").read_text())
++    failed_grasps = {r["seed"] for r in analysis["episodes"] if r["task"] == "T3" and r["stage"] == "grasp"}
++    distances = {"success": [], "grasp failure": []}
++    if all_seeds:
++        distances["other failure"] = []
++    no_close = dict.fromkeys(distances, 0)
++    for episode in json.loads((root / "T3/episodes.json").read_text()):
++        seed = episode["seed"]
++        group = "success" if episode["success"] else "grasp failure" if seed in failed_grasps else "other failure"
++        if group not in distances:
++            continue
++        with np.load(root / "T3" / f"episode_seed{seed}.npz") as trajectory:
++            closed = trajectory["actions"][:, 15] <= 0.5
++            # The first run of three closed commands (left gripper, 15 fps).
++            starts = np.flatnonzero(closed[:-2] & closed[1:-1] & closed[2:])
++            if not len(starts):
++                no_close[group] += 1
++                continue
++            row = json.loads(trajectory["trace"][starts[0]])
++            offset = np.asarray(row["tcp_left"]) - row["ketchup"]
++            distances[group].append(100 * np.linalg.norm(offset[:2]))
++    if all_seeds:
++        distances["all seeds"] = [d for values in distances.values() for d in values]
++        no_close["all seeds"] = sum(no_close.values())
++    for group, values in distances.items():
++        median = f"{np.median(values):.2f} cm" if values else "unavailable"
++        print(f"{root.name} T3 {group}: median first-close XY distance {median}, "
++              f"measured {len(values)}, no sustained close {no_close[group]}")
++    results = json.loads((root / "results.json").read_text())["tasks"]
++    n = sum(r["successes"] for r in results)
++    if len(results) != 10 or any(r["episodes"] != 50 for r in results):
++        raise ValueError(f"Incomplete evaluation in {root}")
++    print(f"{root.name}: {n}/500; target >= {required_successes}/500 {'met' if n >= required_successes else 'missed'}")
++
++
++if __name__ == "__main__":
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("evaluations", type=Path, nargs="+")
++    parser.add_argument("--all-seeds", action="store_true", help="also report T3 across all outcomes")
++    parser.add_argument("--required-successes", type=int, default=400)
++    args = parser.parse_args()
++    for evaluation in args.evaluations:
++        report(evaluation, args.all_seeds, args.required_successes)
