@@ -13,24 +13,26 @@ Python 3.11, Isaac Sim 5.1, Isaac Lab 2.3, LeRobot 0.4.3, FFmpeg 7.1.1, Pinocchi
 | [lightwheel_rby1_transfer](https://github.com/cailab-hy/lightwheel_rby1_transfer) | 6e869d5c95341c740e38fa8bebcc658bfaa6c64f |
 | [LeRobot](https://github.com/huggingface/lerobot) | 0b067df57d21d3a02d6c511f1609172fa39ac29b |
 
-**제출 모델만 평가하려면** [평가 명령 파일](../evaluate.txt)을 새 폴더에 내려받아 `bash evaluate.txt`를 실행한다. 프로젝트 복제부터 결과 집계까지 한 번에 진행한다. 아래는 준비 단계를 나누어 실행하거나 학습을 재현할 때 사용한다. 중복으로 복제할 필요는 없다.
+이미 강의 환경과 캐시가 준비됐다면 [평가 명령 파일](../evaluate.txt)을 내려받아 `bash evaluate.txt`를 실행한다. 아래는 준비와 평가를 나누어 실행하는 방법이다.
 
-기본 에셋 경로는 `~/IsaacLab_RS`와 `~/rby1-sim-isaac`이다. 다른 위치를 쓰면 `RBY1_ISAACLAB_ROOT`와 `RBY1_SIM_ROOT`를 지정한다. 새 폴더에서 아래 명령을 실행하고 각 단계가 성공한 뒤 다음 단계로 넘어간다.
+기본 에셋 경로는 `~/IsaacLab_RS`와 `~/rby1-sim-isaac`이다. 다른 위치를 쓰면 `RBY1_ISAACLAB_ROOT`와 `RBY1_SIM_ROOT`를 지정한다.
 
 ```bash
-# 1. 프로젝트 다운로드
-git clone --depth 1 https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git Robotics-Simulation-Assignment-3
-cd Robotics-Simulation-Assignment-3
-
-# 2. 강의 코드와 LeRobot의 실험 버전을 별도 폴더에 받아 변경분 적용
-git clone --no-checkout https://github.com/cailab-hy/lightwheel_rby1_transfer.git .work/lightwheel_rby1_transfer
-git -C .work/lightwheel_rby1_transfer checkout --detach 6e869d5c95341c740e38fa8bebcc658bfaa6c64f
-git -C .work/lightwheel_rby1_transfer apply "$PWD/patches/lightwheel.patch"
-
-git clone --no-checkout https://github.com/huggingface/lerobot.git .work/lerobot
-git -C .work/lerobot checkout --detach 0b067df57d21d3a02d6c511f1609172fa39ac29b
-git -C .work/lerobot apply "$PWD/patches/lerobot.patch"
+conda activate lerobot-arena
+cd ~
+git clone https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git
+cd ~/Robotics-Simulation-Assignment-3
+./scripts/setup.sh
+./scripts/model.sh
 ```
+
+[setup.sh](../scripts/setup.sh)는 표의 마지막 두 저장소를 `.work/`에 받고 실험 버전으로 고정한 뒤 변경분을 적용한다. 이미 강의용 Git 저장소가 있으면 `./scripts/setup.sh` 한 줄을 아래 명령으로 대체할 수 있다.
+
+```bash
+LIGHTWHEEL_SOURCE="$HOME/lightwheel_rby1_transfer" LEROBOT_SOURCE="$HOME/lerobot" ./scripts/setup.sh
+```
+
+[model.sh](../scripts/model.sh)는 [Release v1.0](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/tag/v1.0)의 최종 모델 한 개를 검증하고 압축을 푼다. 이미 받은 `rby1-smolvla-025000.tar`를 `models/`에 두면 다운로드를 생략한다. 직접 학습할 때는 이 단계가 필요 없다.
 
 강의 환경에 캐시가 없으면 패키지 버전은 `.work/lightwheel_rby1_transfer/vla_lab/requirements-lock.txt`와 맞추고 다음을 한 번 실행한다.
 
@@ -41,32 +43,59 @@ hf download HuggingFaceTB/SmolVLM2-500M-Video-Instruct
 python .work/lightwheel_rby1_transfer/vla_lab/scripts/fetch_assets.py
 ```
 
+<a id="evaluation"></a>
+
 ## 2. 제출 모델 평가
 
-1번에서 받은 저장소 루트에서 [evaluate.txt](../evaluate.txt)의 **3번 블록**으로 [Release v1.0](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/tag/v1.0)의 최종 모델을 다운로드하고 SHA-256을 확인한다. 이미 받은 `rby1-smolvla-025000.tar`는 `models/`에 넣어 두면 검증과 압축 해제만 수행한다. 이어서 **4번 블록**을 실행한다.
+실습 매뉴얼 §5에 따라 저장소 루트에서 실행한다. [평가 명령](../vla_lab/eval_smolvla.sh)은 패치된 LeRobot을 불러오고 강의 평가기에 인자를 전달한다. 아래 명령은 목적에 맞게 하나씩 선택한다.
 
-| 실행 목적 | 4번 블록에서 지정할 값 |
-|---|---|
-| 전체 공개 평가 | 기본값 그대로 T1~T10 각 50회, 행동 실행 길이 50스텝 |
-| T3 한 회 확인 | `for task in T3; do`, `--episodes 1`, `out="$PWD/runs/smoke"` |
-| 미공개 평가 | `seeds`를 조교가 제공한 T1.json~T10.json 폴더로, `out`을 새 경로로 지정 |
-| 중단 후 재개 | 모델·시드·출력 폴더·평가 설정을 그대로 두고 `--n-action-steps 50` 뒤에 `--resume` 추가 |
-
-강의 제출 형식이 필요하면 4번 전체를 다음 명령으로 대체할 수 있다. 두 방식 모두 같은 강의 평가기와 모델을 사용한다. 평가 횟수나 시드가 달라질 때마다 새 출력 폴더를 사용한다.
+### 공개 시드로 전체 평가
 
 ```bash
 conda activate lerobot-arena
+cd ~/Robotics-Simulation-Assignment-3
 ./vla_lab/eval_smolvla.sh \
     --policy-path "$PWD/models/pretrained_model" \
     --output "$HOME/vla_lab_runs/eval_assignment3" \
     --n-action-steps 50
 ```
 
-출력 폴더에서 `results.json`, `failure_analysis.json`, 과업별 `episodes.json`, 시드별 궤적, 대표 영상과 VRAM CSV를 확인한다.
+기본값은 T1~T10 각 50회다. 공개 시드는 과업별 `100000~100049`이고, 최대 스텝은 강의 `eval_horizons.json`을 따른다. 장면, 카메라 3대, 15fps 제어, 성공 판정을 유지한다.
+
+### T3 한 회만 확인
+
+```bash
+conda activate lerobot-arena
+cd ~/Robotics-Simulation-Assignment-3
+./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/models/pretrained_model" \
+    --output "$HOME/vla_lab_runs/eval_assignment3_quick" \
+    --n-action-steps 50 --tasks "T3" --episodes 1
+```
+
+### 조교용 미공개 시드 평가
+
+`/absolute/path/to/eval_seeds`를 강의 형식의 `T1.json`부터 `T10.json`까지 들어 있는 폴더로 바꾼다. 공개 평가와 다른 출력 경로를 사용한다.
+
+```bash
+conda activate lerobot-arena
+cd ~/Robotics-Simulation-Assignment-3
+./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/models/pretrained_model" \
+    --output "$HOME/vla_lab_runs/eval_assignment3_private" \
+    --n-action-steps 50 \
+    --seeds-dir /absolute/path/to/eval_seeds
+```
+
+### 중단 후 재개 및 결과 확인
+
+동일한 모델·시드·출력 폴더·평가 설정을 유지하고 기존 명령 끝에 `--resume`을 붙인다. 새 평가에는 빈 출력 폴더를 사용한다. 결과 폴더에 전체 성공률(`results.json`), 실패 단계(`failure_analysis.json`), 과업별 `episodes.json`, 시드별 궤적, 대표 영상과 `vram-*.csv`가 저장된다.
+
+<a id="training"></a>
 
 ## 3. 시범 수집부터 네 조건 학습까지
 
-1번에서 준비한 저장소 루트에서 다음 환경을 설정한다. 이후 명령은 같은 터미널에서 실행한다.
+README의 수집·학습 명령을 Python으로 직접 실행할 때 사용하는 세부 절차다. 1번에서 준비한 저장소 루트에서 다음 환경을 설정한다. 이후 명령은 같은 터미널에서 실행한다.
 
 ```bash
 eval "$(conda shell.bash hook)"

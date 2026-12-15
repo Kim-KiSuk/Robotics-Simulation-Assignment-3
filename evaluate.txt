@@ -1,78 +1,30 @@
-# RB-Y1 T1~T10 | 최종 모델 vision_full_encoder_tcp_loss | 025000
-# 강의용 lerobot-arena 환경과 에셋·모델 캐시를 준비한 뒤 Linux Bash에서 실행한다.
-# 새 폴더에서 전체를 붙여넣거나 bash evaluate.txt 로 실행한다. 준비가 끝난 저장소에서는 4번만 실행한다.
-
-(
-set -e
-# 1. 프로젝트 다운로드
-git clone --depth 1 https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git Robotics-Simulation-Assignment-3
-cd Robotics-Simulation-Assignment-3
-
-# 2. 강의 코드와 LeRobot의 실험 버전을 별도 폴더에 받아 변경분 적용
-git clone --no-checkout https://github.com/cailab-hy/lightwheel_rby1_transfer.git .work/lightwheel_rby1_transfer
-git -C .work/lightwheel_rby1_transfer checkout --detach 6e869d5c95341c740e38fa8bebcc658bfaa6c64f
-git -C .work/lightwheel_rby1_transfer apply "$PWD/patches/lightwheel.patch"
-
-git clone --no-checkout https://github.com/huggingface/lerobot.git .work/lerobot
-git -C .work/lerobot checkout --detach 0b067df57d21d3a02d6c511f1609172fa39ac29b
-git -C .work/lerobot apply "$PWD/patches/lerobot.patch"
-
-# 3. 최종 모델 한 개 다운로드 및 SHA-256 검증
-(
-  set -e
-  mkdir -p models
-  cd models
-  file=rby1-smolvla-025000.tar
-  if [ ! -f "$file" ]; then
-    curl -fL --retry 3 "https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/download/v1.0/$file" -o "$file.part"
-    mv "$file.part" "$file"
-  fi
-  echo "097c70df5c35c1062c397efc62d7d382b4572f54d0992f2b5090f095ed019a6c  $file" | sha256sum -c -
-  tar -xf "$file"
-)
-
-# 4. 공개 시드 평가 및 결과 집계
+# 8조 · RB-Y1 SmolVLA · 비전 인코더 전체 학습 + TCP 위치 손실 · 025000
+# 강의용 Linux 환경과 에셋이 준비된 PC에서 Bash로 실행한다.
+# 공개 평가 기본값은 T1~T10 각 50회다. 시범 수집과 학습은 필요 없다.
 (
   set -e
   eval "$(conda shell.bash hook)"
   conda activate lerobot-arena
-  lab="$PWD/.work/lightwheel_rby1_transfer"
-  scripts="$lab/vla_lab/scripts"
-  export RBY1_REPOS_ROOT="${RBY1_REPOS_ROOT:-$HOME}"
-  export RBY1_LEROBOT_ROOT="$PWD/.work/lerobot"
-  export PYTHONPATH="$lab/scripts:$RBY1_LEROBOT_ROOT/src:$scripts${PYTHONPATH:+:$PYTHONPATH}"
-  export LD_LIBRARY_PATH="$CONDA_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-  if [ -f "$CONDA_PREFIX/lib/libstdc++.so.6" ]; then
-    export LD_PRELOAD="$CONDA_PREFIX/lib/libstdc++.so.6${LD_PRELOAD:+:$LD_PRELOAD}"
+  cd ~
+  if [ ! -d Robotics-Simulation-Assignment-3 ]; then
+    git clone https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git
   fi
-  export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
+  cd Robotics-Simulation-Assignment-3
+  ./scripts/setup.sh
+  ./scripts/model.sh
 
-  model="$PWD/models/pretrained_model"
-  test -s "$model/model.safetensors"
-  seeds="$lab/vla_lab/eval_seeds"
-  out="$HOME/vla_lab_runs/eval_assignment3"
-  # 미공개 평가 시 아래 두 줄의 경로를 지정하고 주석을 해제한다.
-  # seeds="/absolute/path/to/eval_seeds"
-  # out="$HOME/vla_lab_runs/eval_assignment3_private"
-
-  mkdir -p "$out"
-  for task in T{1..10}; do
-    python "$scripts/vram_monitor.py" --out "$out/vram-$task-$(date +%Y%m%d-%H%M%S).csv" -- \
-      python "$scripts/eval_smolvla.py" --task "$task" \
-        --policy-path "$model" --output "$out" \
-        --seeds-dir "$seeds" --episodes 50 --n-action-steps 50
-    test -s "$out/$task/summary.json"
-  done
-  python "$scripts/eval_summary.py" --output "$out"
-  python "$scripts/failure_analysis.py" --eval "$out"
-)
-# 4번 끝
+  ./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/models/pretrained_model" \
+    --output "$HOME/vla_lab_runs/eval_assignment3" \
+    --n-action-steps 50
 )
 
-# 강의 제출 형식으로 실행하려면 1~3 이후 저장소 루트에서 4 대신 아래 명령을 사용한다.
+# 미공개 시드로 평가할 때는 준비 후 위 평가 명령 대신 아래 명령을 사용한다.
+# /absolute/path/to/eval_seeds 를 T1.json~T10.json이 있는 실제 경로로 바꾼다.
 # conda activate lerobot-arena
+# cd ~/Robotics-Simulation-Assignment-3
 # ./vla_lab/eval_smolvla.sh \
-#     --policy-path "$PWD/models/pretrained_model" \
-#     --output "$HOME/vla_lab_runs/eval_assignment3" \
-#     --n-action-steps 50
-# 미공개 평가 시 --output을 새 경로로 바꾸고 마지막 줄에 --seeds-dir /absolute/path/to/eval_seeds 를 추가한다.
+#   --policy-path "$PWD/models/pretrained_model" \
+#   --output "$HOME/vla_lab_runs/eval_assignment3_private" \
+#   --n-action-steps 50 \
+#   --seeds-dir /absolute/path/to/eval_seeds

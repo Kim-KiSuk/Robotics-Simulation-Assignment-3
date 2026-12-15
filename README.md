@@ -136,92 +136,76 @@ T3에서는 접근 실패를 먼저 제외한 뒤 **병을 3cm 이상 들어 올
 
 **시범 수집** 과업마다 시드 0부터 시작해 실패하면 다음 시드로 넘어갔다. 총 508회 중 실패 8회를 제외하고 성공 시범 500개를 저장했다. [실제 수집 시드](configs/demo_seeds.json)는 0~54로, 공개 평가 시드(100000~100049)와 겹치지 않는다.
 
-### GitHub에서 받아 최종 모델 평가하기
+## 6. 제출용 평가 명령어와 실험 재현
 
-[강의 실습 환경과 에셋](docs/REPRODUCE.md)이 준비된 Linux PC에서 **새 폴더를 열고 아래 블록 전체를 Bash에 붙여넣는다.** [평가 명령 파일](evaluate.txt)을 따로 내려받았다면 그 파일이 있는 새 폴더에서 `bash evaluate.txt`로 같은 절차를 실행할 수 있다.
+**제출 모델**은 ④ 비전 인코더 전체 학습 + TCP 위치 손실의 25,000스텝 체크포인트 한 개다. 공개 시드에서 10개 과업 평균 성공률은 **82.4% ± 24.1%p**였다. 표준편차는 과업별 성공률 10개로 계산했다.
 
-프로젝트와 두 원본 저장소를 내려받고 패치를 적용한 뒤 [최종 모델 한 개](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/tag/v1.0)를 검증한다. 시범 수집과 재학습은 생략한다. 공개 평가는 T1~T10 각 50회이며, 50스텝마다 다음 행동을 예측한다.
+[평가 명령어 TXT](evaluate.txt) · [최종 모델과 SHA-256](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/tag/v1.0) · [환경 준비와 미공개 시드 평가](docs/REPRODUCE.md)
+
+### 처음 다운로드해 평가할 때
+
+Isaac Sim, RB-Y1 에셋과 모델 캐시가 준비된 강의용 `lerobot-arena` 환경에서 실행한다. 아래 블록을 Bash에 붙여넣거나 [evaluate.txt](evaluate.txt)를 따로 내려받아 `bash evaluate.txt`를 실행한다. 시범 수집과 학습은 생략한다.
 
 ```bash
-(
-set -e
-# 1. 프로젝트 다운로드
-git clone --depth 1 https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git Robotics-Simulation-Assignment-3
-cd Robotics-Simulation-Assignment-3
-
-# 2. 강의 코드와 LeRobot의 실험 버전을 별도 폴더에 받아 변경분 적용
-git clone --no-checkout https://github.com/cailab-hy/lightwheel_rby1_transfer.git .work/lightwheel_rby1_transfer
-git -C .work/lightwheel_rby1_transfer checkout --detach 6e869d5c95341c740e38fa8bebcc658bfaa6c64f
-git -C .work/lightwheel_rby1_transfer apply "$PWD/patches/lightwheel.patch"
-
-git clone --no-checkout https://github.com/huggingface/lerobot.git .work/lerobot
-git -C .work/lerobot checkout --detach 0b067df57d21d3a02d6c511f1609172fa39ac29b
-git -C .work/lerobot apply "$PWD/patches/lerobot.patch"
-
-# 3. 최종 모델 한 개 다운로드 및 SHA-256 검증
-(
-  set -e
-  mkdir -p models
-  cd models
-  file=rby1-smolvla-025000.tar
-  if [ ! -f "$file" ]; then
-    curl -fL --retry 3 "https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/download/v1.0/$file" -o "$file.part"
-    mv "$file.part" "$file"
-  fi
-  echo "097c70df5c35c1062c397efc62d7d382b4572f54d0992f2b5090f095ed019a6c  $file" | sha256sum -c -
-  tar -xf "$file"
-)
-
-# 4. 공개 시드 평가 및 결과 집계
 (
   set -e
   eval "$(conda shell.bash hook)"
   conda activate lerobot-arena
-  lab="$PWD/.work/lightwheel_rby1_transfer"
-  scripts="$lab/vla_lab/scripts"
-  export RBY1_REPOS_ROOT="${RBY1_REPOS_ROOT:-$HOME}"
-  export RBY1_LEROBOT_ROOT="$PWD/.work/lerobot"
-  export PYTHONPATH="$lab/scripts:$RBY1_LEROBOT_ROOT/src:$scripts${PYTHONPATH:+:$PYTHONPATH}"
-  export LD_LIBRARY_PATH="$CONDA_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-  if [ -f "$CONDA_PREFIX/lib/libstdc++.so.6" ]; then
-    export LD_PRELOAD="$CONDA_PREFIX/lib/libstdc++.so.6${LD_PRELOAD:+:$LD_PRELOAD}"
+  cd ~
+  if [ ! -d Robotics-Simulation-Assignment-3 ]; then
+    git clone https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git
   fi
-  export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
+  cd Robotics-Simulation-Assignment-3
+  ./scripts/setup.sh
+  ./scripts/model.sh
 
-  model="$PWD/models/pretrained_model"
-  test -s "$model/model.safetensors"
-  seeds="$lab/vla_lab/eval_seeds"
-  out="$HOME/vla_lab_runs/eval_assignment3"
-  # 미공개 평가 시 아래 두 줄의 경로를 지정하고 주석을 해제한다.
-  # seeds="/absolute/path/to/eval_seeds"
-  # out="$HOME/vla_lab_runs/eval_assignment3_private"
-
-  mkdir -p "$out"
-  for task in T{1..10}; do
-    python "$scripts/vram_monitor.py" --out "$out/vram-$task-$(date +%Y%m%d-%H%M%S).csv" -- \
-      python "$scripts/eval_smolvla.py" --task "$task" \
-        --policy-path "$model" --output "$out" \
-        --seeds-dir "$seeds" --episodes 50 --n-action-steps 50
-    test -s "$out/$task/summary.json"
-  done
-  python "$scripts/eval_summary.py" --output "$out"
-  python "$scripts/failure_analysis.py" --eval "$out"
-)
-# 4번 끝
+  ./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/models/pretrained_model" \
+    --output "$HOME/vla_lab_runs/eval_assignment3" \
+    --n-action-steps 50
 )
 ```
 
-결과 폴더에 과업별 성공률(`results.json`), 실패 단계(`failure_analysis.json`), 과업별 VRAM 기록(`vram-*.csv`)이 남는다. 이미 모델을 준비했다면 `Robotics-Simulation-Assignment-3` 폴더에서 4번만 실행한다. 미공개 평가에는 4번의 `seeds`와 `out`을 각각 제공받은 시드 폴더와 새 출력 폴더로 바꾼다.
+[코드 준비](scripts/setup.sh) 단계에서 실험에 사용한 강의 코드와 LeRobot을 `.work/`에 복제하고 패치를 적용한다. [모델 준비](scripts/model.sh) 단계에서 GitHub Release의 가중치를 내려받아 SHA-256을 확인하고 `models/pretrained_model/`에 푼다. 기존 강의 저장소는 그대로 유지된다.
 
-### 시범 수집부터 재현하는 경우
+**이미 복제했거나 ZIP을 푼 경우** 해당 폴더에서 `./scripts/setup.sh`와 `./scripts/model.sh`를 한 번 실행한다. 아래 명령의 `cd` 경로는 실제 저장소 위치로 바꾼다.
 
-[단계별 실행 명령과 네 조건의 설정](docs/REPRODUCE.md)을 따른다. 기존 시범 500개가 있으면 수집을 건너뛴다.
+### 준비한 모델을 다시 평가할 때
 
-| 순서 | 실행 내용 | 확인할 결과 |
-|---|---|---|
-| 1. 수집·변환 | 기본 오라클로 과업마다 시드 0부터 성공 시범 50개를 수집하고 검증 후 병합 | 10개 과업 · 시범 500개 · 15fps |
-| 2. 학습 | [최종 설정](configs/final.json)으로 비전 인코더 전체를 학습하고 양손 TCP 위치 손실 적용 | `runs/final/checkpoints/025000/pretrained_model` |
-| 3. 평가 | 4번의 `model`을 학습한 체크포인트로, `out`을 새 출력 폴더로 변경 | 같은 시드 500회에서 성공률과 실패 단계 비교 |
+강의 실습 매뉴얼 §5와 같은 명령으로 T1~T10을 과업당 50회 평가한다. 행동 묶음 50스텝을 모두 실행한 뒤 다시 추론한다.
+
+```bash
+conda activate lerobot-arena
+cd ~/Robotics-Simulation-Assignment-3
+./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/models/pretrained_model" \
+    --output "$HOME/vla_lab_runs/eval_assignment3" \
+    --n-action-steps 50
+```
+
+공개 시드는 강의 평가기의 기본 목록을 사용한다. **미공개 평가**에는 `--seeds-dir`로 조교가 제공한 폴더를 지정하고 `--output`도 별도 폴더로 바꾼다. [한 회 점검·미공개 평가·중단 후 재개](docs/REPRODUCE.md#evaluation)에서 각 명령을 확인할 수 있다.
+
+### 데이터 → 학습 → 평가를 재현할 때
+
+코드 준비 후 저장소 루트에서 실행한다. 기존 병합본이 있으면 1단계를 생략한다. 네 조건의 설정과 단계별 명령은 [실험 재현 문서](docs/REPRODUCE.md#training)에 정리했다.
+
+```bash
+conda activate lerobot-arena
+cd ~/Robotics-Simulation-Assignment-3
+
+# 1. 과업별 오라클 시범 50개씩 수집·변환·병합
+export RBY1_DATASETS_ROOT="$PWD/runs/datasets"
+./scripts/data.sh
+
+# 2. 같은 시범 500개로 최종 조건 학습
+./scripts/train.sh final
+
+# 3. 직접 학습한 25,000스텝 체크포인트 평가
+./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/runs/final/checkpoints/025000/pretrained_model" \
+    --output "$PWD/runs/eval-final" \
+    --n-action-steps 50
+```
 
 ### 평가 기록만 검증
 
