@@ -9,8 +9,7 @@
 | **어떻게 바꿨나?** | 영상에서 위치 단서를 읽는 **비전 인코더**를 학습하고, 예측 동작이 손끝을 시범과 같은 곳에 보내도록 **손끝 위치 손실**을 추가했다. |
 | **무엇이 달라졌나?** | 같은 500건에서 파지 실패는 **115 → 21건**, 전체 성공률은 **56.2% → 82.4%**로 **26.2%p** 올랐다. |
 
-[평가 명령어 TXT](evaluate.txt) · [T1~T10 평가 영상](docs/VIDEOS.md) · [최종 모델 다운로드](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/tag/v1.0) · [설치와 평가 명령](docs/REPRODUCE.md) · [학습 코드](scripts/train.sh) · [시드별 평가 기록](results/episodes.csv)
-
+[평가 명령어 TXT](evaluate.txt) · [T1~T10 평가 영상](docs/VIDEOS.md) · [최종 모델 다운로드](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/tag/v1.0)
 ## 1. 베이스라인에서 어떤 문제가 보였나?
 
 T3의 목표는 케첩 병을 들어 바구니에 넣는 것이다. 아래 두 영상은 **같은 위치에 병을 놓고** 시작했다. 왼쪽에서는 그리퍼가 병을 밀고 빈손으로 올라온다. 오른쪽에서는 손가락 사이에 병이 들어와 함께 올라간다.
@@ -140,7 +139,7 @@ T3에서는 접근 실패를 먼저 제외한 뒤 **병을 3cm 이상 들어 올
 
 **제출 모델**은 ④ 비전 인코더 전체 학습 + TCP 위치 손실의 25,000스텝 체크포인트 한 개다. 공개 시드에서 10개 과업 평균 성공률은 **82.4% ± 24.1%p**였다. 표준편차는 과업별 성공률 10개로 계산했다.
 
-[평가 명령어 TXT](evaluate.txt) · [최종 모델과 SHA-256](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/tag/v1.0) · [환경 준비와 미공개 시드 평가](docs/REPRODUCE.md)
+[평가 명령어 TXT](evaluate.txt) · [환경 준비와 미공개 시드 평가](docs/REPRODUCE.md)
 
 ### 처음 다운로드해 평가할 때
 
