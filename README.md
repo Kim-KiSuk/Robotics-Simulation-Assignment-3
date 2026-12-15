@@ -133,7 +133,33 @@ T3에서는 접근 실패를 먼저 제외한 뒤 **병을 3cm 이상 들어 올
 | 평가 | 과업마다 공개 시드 `100000~100049`, 행동 묶음과 실행 길이 모두 50스텝. |
 | 제출 모델 | 학습 6시간 3분 · 평가 8시간 9분. nvidia-smi 기준 최대 학습 7,042MiB, 평가 5,323MiB |
 
-**시범 수집** 과업마다 시드 0부터 시작해 실패하면 다음 시드로 넘어갔다. 총 508회 중 실패 8회를 제외하고 성공 시범 500개를 저장했다. [실제 수집 시드](configs/demo_seeds.json)는 `0~54`로, 공개 평가 시드(`100000~100049`)와 겹치지 않는다.
+### 데이터 수집 → 학습 → 평가
+
+[강의 코드 변경분](patches/lightwheel.patch) · [LeRobot 변경분](patches/lerobot.patch) · [네 조건의 설정](configs/) · [상세 재현 절차](docs/REPRODUCE.md#training)
+
+[저장소를 준비한 뒤](#처음-한-번만-저장소와-모델-받기) `lerobot-arena` 환경에서 저장소 루트를 기준으로 실행한다. 제출 모델만 평가하려면 [6번](#6-제출-모델-평가)으로 이동한다.
+
+**1단계 · 오라클 시범 수집과 병합**
+
+과업마다 시드 0부터 시작해 실패하면 다음 시드로 넘어갔다. 총 508회 중 실패 8회를 제외하고 성공 시범 500개를 저장했다. [실제 수집 시드](configs/demo_seeds.json)는 `0~54`로, 공개 평가 시드(`100000~100049`)와 겹치지 않는다.
+
+```bash
+python vla_lab/reproduce.py collect --root runs/datasets/vla_lab
+```
+
+**2단계 · 최종 조건으로 학습**
+
+`final`은 비전 인코더 전체를 학습하고 TCP 위치 손실을 추가한 조건이다.
+
+```bash
+python vla_lab/reproduce.py train \
+    --condition final \
+    --dataset runs/datasets/vla_lab/merged/RBY1-T1-T10-Oracle
+```
+
+**3단계 · 직접 학습한 모델 평가**
+
+[6번 평가 명령](#최종-모델-평가하기)에서 `--policy-path` 값만 `"$PWD/runs/final/checkpoints/025000/pretrained_model"`로 바꾼다.
 
 ## 6. 제출 모델 평가
 
@@ -166,28 +192,6 @@ git lfs pull
 ```
 
 `--policy-path`는 위에서 받은 [pretrained_model/](pretrained_model/)을 직접 가리킨다. **미공개 평가는 `--seeds-dir` 경로만 바꾼다.** 각 과업의 시드 50개를 담은 `T1.json`부터 `T10.json`까지 준비한다. 결과는 실행마다 새 폴더에 저장한다.
-
-## 7. 실험 재현 순서
-
-[강의 코드 변경분](patches/lightwheel.patch) · [LeRobot 변경분](patches/lerobot.patch) · [네 조건의 설정](configs/) · [상세 재현 절차](docs/REPRODUCE.md#training)
-
-1. **데이터 수집** — 과업마다 시드 0부터 오라클 성공 시범 50개를 수집하고 총 500개를 변환·검증·병합한다.
-2. **학습** — `lerobot/smolvla_base`에서 시작해 같은 병합 데이터로 25,000스텝 학습한다. `final`은 비전 인코더 전체 학습과 TCP 위치 손실을 함께 적용한다.
-3. **평가** — 직접 학습한 최종 체크포인트를 T1~T10에서 과업당 50회 평가한다. 행동 50스텝을 실행한 뒤 다시 추론한다.
-
-```bash
-python vla_lab/reproduce.py collect --root runs/datasets/vla_lab
-
-python vla_lab/reproduce.py train \
-    --condition final \
-    --dataset runs/datasets/vla_lab/merged/RBY1-T1-T10-Oracle
-
-./vla_lab/eval_smolvla.sh \
-    --policy-path "$PWD/runs/final/checkpoints/025000/pretrained_model" \
-    --output "$PWD/runs/eval-final" \
-    --seeds-dir "$HOME/lightwheel_rby1_transfer/vla_lab/eval_seeds" \
-    --n-action-steps 50
-```
 
 ## 참고
 
