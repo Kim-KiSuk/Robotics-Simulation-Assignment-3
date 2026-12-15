@@ -206,13 +206,6 @@ export RBY1_DATASETS_ROOT="$PWD/runs/datasets"
     --n-action-steps 50
 ```
 
-### 평가 기록만 검증
-
-GPU 없이 [2,000개 평가 기록](results/episodes.csv)에서 [집계](results/summary.json)를 검증할 수 있다.
-
-```bash
-python3 scripts/summarize.py | diff -u results/summary.json -
-```
 
 ## 참고
 
