@@ -169,13 +169,14 @@ python vla_lab/reproduce.py train \
 
 ### 처음 한 번만 저장소와 모델 받기
 
-강의 실습 환경과 Git LFS가 설치된 PC에서 실행한다. 이미 복제했다면 저장소 루트에서 `git pull --ff-only`와 `git lfs pull`로 갱신한다.
+강의 실습 환경과 Git LFS가 설치된 PC에서 실행한다. **이미 복제했다면** `git clone`을 건너뛰고 기존 저장소에서 `git pull --ff-only`로 갱신한다. 새로 복제한 폴더에서는 `git lfs install --local`을 한 번 실행해야 한다.
 
 ```bash
 conda activate lerobot-arena
 cd ~
 git clone https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git
 cd ~/Robotics-Simulation-Assignment-3
+git lfs install --local
 git lfs pull
 ```
 

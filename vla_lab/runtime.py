@@ -71,7 +71,10 @@ def validate_checkpoint(model):
                     raise SystemExit(f"정규화 통계 파일이 없습니다. {model / step['state_file']}")
     with (model / "model.safetensors").open("rb") as weights:
         if weights.readline(128).startswith(b"version https://git-lfs.github.com/spec/"):
-            raise SystemExit("Git LFS 포인터만 있습니다. 저장소 루트에서 git lfs pull 을 실행하세요.")
+            raise SystemExit(
+                "Git LFS 포인터만 있습니다. 저장소 루트에서 다음 명령을 실행하세요.\n"
+                "git lfs install --local && git lfs pull"
+            )
         if model == ROOT / "pretrained_model":
             weights.seek(0)
             digest = hashlib.file_digest(weights, "sha256").hexdigest()

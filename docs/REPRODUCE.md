@@ -9,12 +9,25 @@ conda activate lerobot-arena
 cd ~
 git clone https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git
 cd ~/Robotics-Simulation-Assignment-3
+git lfs install --local
 git lfs pull
 ```
 
-이미 복제한 저장소에서는 `git pull --ff-only`와 `git lfs pull`을 실행한다. Git LFS가 처리하는 파일은 [제출 폴더](../pretrained_model/)의 `model.safetensors` 한 개(906,712,520바이트)다. 전처리·후처리 통계 두 파일은 같은 폴더에 있는 작은 보조 파일이다. `train_config.json`은 학습 당시의 데이터 경로와 출력 경로만 재현용으로 바꿨다.
+이미 복제했다면 해당 폴더에서 `git pull --ff-only`로 갱신하고 아래 초기화 명령을 실행한다. Git LFS가 처리하는 파일은 [제출 폴더](../pretrained_model/)의 `model.safetensors` 한 개(906,712,520바이트)다. 전처리·후처리 통계 두 파일은 같은 폴더에 있는 작은 보조 파일이다. `train_config.json`은 학습 당시의 데이터 경로와 출력 경로만 재현용으로 바꿨다.
 
-평가는 제출 폴더를 그대로 읽는다. Git LFS 포인터만 있으면 평가가 중단되며, 저장소 루트에서 `git lfs pull`을 실행하면 실제 가중치를 받을 수 있다.
+### 가중치가 134바이트로 보일 때
+
+`Skipping object checkout, Git LFS is not installed`가 출력되거나 평가기가 포인터만 감지하면 현재 저장소에서 Git LFS를 초기화한다. 기존 폴더를 지우거나 다시 복제할 필요가 없다.
+
+```bash
+conda activate lerobot-arena
+cd ~/Robotics-Simulation-Assignment-3
+git lfs install --local
+git lfs pull
+stat -c '%s %n' pretrained_model/model.safetensors
+```
+
+파일 크기가 `906712520`바이트인지 확인한다. `git: 'lfs' is not a git command`가 출력되면 먼저 실행 환경에 Git LFS를 설치하고 `git lfs version`으로 확인한다.
 
 [실행 코드](../vla_lab/runtime.py)는 처음 실행할 때 기존 강의 저장소의 고정 커밋을 `.work/`에 복제해 실험 패치를 적용한다. 로컬에 해당 커밋이 없으면 원본 GitHub에서 받는다. 현재 작업 중인 강의 코드와 가중치 폴더는 수정하지 않는다.
 

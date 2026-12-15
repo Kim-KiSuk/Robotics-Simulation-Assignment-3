@@ -1,9 +1,10 @@
 # RB-Y1 SmolVLA · 최종 모델 평가 (25,000스텝)
 # GitHub  https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3
 # 모델    https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/tree/main/pretrained_model
-# 최초 준비  강의 실습 환경과 Git LFS가 설치된 PC에서 다음 세 줄을 한 번 실행합니다.
+# 최초 준비  Git LFS가 설치된 강의 실습 환경에서 실행합니다. 이미 복제했다면 git clone은 생략합니다.
 # git clone https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git ~/Robotics-Simulation-Assignment-3
 # cd ~/Robotics-Simulation-Assignment-3
+# git lfs install --local
 # git lfs pull
 
 # T1~T10 공개 평가  과업당 50회, 총 500회
