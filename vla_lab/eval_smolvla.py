@@ -5,8 +5,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
-from runtime import PYTHON, SCRIPTS, prepare
-from submission_model import SUBMISSION, prepare_submission
+from runtime import PYTHON, ROOT, SCRIPTS, prepare, validate_checkpoint
 
 TASKS = [f"T{i}" for i in range(1, 11)]
 
@@ -28,7 +27,7 @@ def read_seeds(folder, task, count):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--policy-path", type=Path, default=SUBMISSION, help="default: repository pretrained_model/")
+    parser.add_argument("--policy-path", type=Path, default=ROOT / "pretrained_model", help="default: repository pretrained_model/")
     select = parser.add_mutually_exclusive_group()
     select.add_argument("--seeds-dir", type=Path, help="folder containing T1.json through T10.json")
     select.add_argument("--seed", type=int, help="one layout seed per selected task")
@@ -54,16 +53,7 @@ def main():
     seeds = {task: [args.seed] if args.seed is not None else read_seeds(folder, task, requested)
              for task in tasks}
     model = args.policy_path.expanduser().resolve()
-    if model in (SUBMISSION, SUBMISSION / "model.safetensors"):
-        model = prepare_submission()
-    for name in ("model.safetensors", "config.json", "policy_preprocessor.json", "policy_postprocessor.json"):
-        if not (model / name).is_file():
-            parser.error(f"체크포인트 파일이 없습니다. {model / name}")
-    for stage in ("preprocessor", "postprocessor"):
-        config = json.loads((model / f"policy_{stage}.json").read_text())
-        for step in config["steps"]:
-            if step.get("state_file") and not (model / step["state_file"]).is_file():
-                parser.error(f"정규화 통계 파일이 없습니다. {model / step['state_file']}")
+    validate_checkpoint(model)
     if not 1 <= args.n_action_steps <= json.loads((model / "config.json").read_text())["chunk_size"]:
         parser.error("--n-action-steps가 모델의 행동 묶음 길이 범위를 벗어납니다.")
 

@@ -1,27 +1,20 @@
 # RB-Y1 실험 재현
 
-## 1. 코드와 가중치 받기
+## 1. 코드와 제출 모델 받기
 
-실습 매뉴얼의 `lerobot-arena` 환경과 로봇·장면 에셋, Hugging Face 캐시가 준비된 Linux PC를 기준으로 한다. 최초 한 번만 아래 명령을 실행한다.
+강의 실습용 Linux PC에 Git LFS, `lerobot-arena`, Isaac Sim, 로봇·장면 에셋과 Hugging Face 캐시가 준비된 상태에서 실행한다.
 
 ```bash
 conda activate lerobot-arena
 cd ~
 git clone https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git
 cd ~/Robotics-Simulation-Assignment-3
+git lfs pull
 ```
 
-이미 복제한 저장소는 해당 폴더에서 `git pull --ff-only`로 갱신한다. ZIP으로 받았다면 압축을 푼 폴더를 저장소 루트로 사용한다.
+이미 복제한 저장소에서는 `git pull --ff-only`와 `git lfs pull`을 실행한다. Git LFS가 처리하는 파일은 [제출 폴더](../pretrained_model/)의 `model.safetensors` 한 개(906,712,520바이트)다. 전처리·후처리 통계 두 파일은 같은 폴더에 있는 작은 보조 파일이다. `train_config.json`은 학습 당시의 데이터 경로와 출력 경로만 재현용으로 바꿨다.
 
-| 저장소 기준 경로 | 내용 |
-|---|---|
-| [pretrained_model/model.safetensors](../pretrained_model/model.safetensors) | 최종 25,000스텝 가중치 한 개 |
-| [configs/inference/](../configs/inference/) | 정책 설정, 전처리·후처리 설정, 훈련 데이터 정규화 통계 |
-| `.work/submission_model/` | 평가 코드가 자동으로 구성하는 LeRobot 체크포인트 |
-| `~/lightwheel_rby1_transfer/vla_lab/eval_seeds/` | 공개 평가 시드 목록 |
-| `~/vla_lab_runs/eval_assignment3_날짜-시각/` | 실행별 결과와 실제 사용한 시드 |
-
-[모델 준비 코드](../vla_lab/submission_model.py)는 저장소의 가중치를 검증하고 설정과 연결한다. Git LFS 포인터만 내려온 경우에는 첫 실행 시 GitHub에서 가중치 약 865MiB를 받아 `.work/`에 보관한다. SHA-256 검증을 통과해야 평가를 시작한다. 네트워크가 없는 환경에서는 미리 실제 가중치 파일을 `pretrained_model/model.safetensors`에 둔다.
+평가는 제출 폴더를 그대로 읽는다. Git LFS 포인터만 있으면 평가가 중단되며, 저장소 루트에서 `git lfs pull`을 실행하면 실제 가중치를 받을 수 있다.
 
 [실행 코드](../vla_lab/runtime.py)는 처음 실행할 때 기존 강의 저장소의 고정 커밋을 `.work/`에 복제해 실험 패치를 적용한다. 로컬에 해당 커밋이 없으면 원본 GitHub에서 받는다. 현재 작업 중인 강의 코드와 가중치 폴더는 수정하지 않는다.
 
@@ -36,58 +29,54 @@ cd ~/Robotics-Simulation-Assignment-3
 
 ## 2. 제출 모델 평가
 
-새 터미널에서는 아래 두 줄을 먼저 실행하고 필요한 평가 명령 하나를 선택한다. 제출 모델은 `--policy-path`를 생략해도 된다.
-
-```bash
-conda activate lerobot-arena
-cd ~/Robotics-Simulation-Assignment-3
-```
+새 터미널에서는 먼저 `conda activate lerobot-arena`와 `cd ~/Robotics-Simulation-Assignment-3`을 실행한다.
 
 ### 전체 공개 시드
 
 ```bash
-python vla_lab/eval_smolvla.py \
-    --policy-path ./pretrained_model \
-    --seeds-dir ~/lightwheel_rby1_transfer/vla_lab/eval_seeds \
+./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/pretrained_model" \
+    --output "$HOME/vla_lab_runs/eval_assignment3_$(date +%Y%m%d-%H%M%S)" \
+    --seeds-dir "$HOME/lightwheel_rby1_transfer/vla_lab/eval_seeds" \
     --n-action-steps 50
 ```
 
-실습 매뉴얼 §5에 따라 T1~T10에서 과업마다 공개 시드 `100000~100049`를 사용한다. 50스텝 분량의 행동을 모두 실행한 뒤 다시 추론한다. 카메라 3대, 15fps, 성공 판정 및 과업별 최대 스텝은 강의 평가기 설정을 따른다.
+실습 매뉴얼 §5에 따라 과업마다 공개 시드 `100000~100049`를 사용한다. 카메라 3대, 15fps, 성공 판정과 최대 스텝은 강의 평가기 설정을 유지한다. 예측한 행동 50스텝을 모두 실행한 뒤 다시 추론한다.
 
-### 미공개 시드 또는 별도 시드 목록
+### 미공개 시드
 
 ```bash
-python vla_lab/eval_smolvla.py \
-    --policy-path ./pretrained_model \
-    --seeds-dir /absolute/path/to/eval_seeds \
+./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/pretrained_model" \
+    --output "$HOME/vla_lab_runs/eval_assignment3_$(date +%Y%m%d-%H%M%S)" \
+    --seeds-dir "/absolute/path/to/eval_seeds" \
     --n-action-steps 50
 ```
 
-`--seeds-dir`에 실제 폴더 경로를 지정한다. 각 파일은 강의 형식의 JSON이며, 과업별로 앞에서부터 최대 50개를 순서대로 읽는다. 500회 평가하려면 각 파일에 시드 50개가 필요하다. 입력한 폴더에 파일이 없으면 평가가 중단된다. 공개 시드로 자동 대체하지 않는다.
+`--seeds-dir`에 조교의 실제 평가 시드 폴더를 지정한다. 과업별 파일 `T1.json`부터 `T10.json`까지 각 파일의 `seeds` 배열 앞에서부터 50개씩 읽는다.
 
-### 특정 시드 한 개
+### 한 과업에서 한 번만 점검
 
 ```bash
-python vla_lab/eval_smolvla.py \
-    --policy-path ./pretrained_model \
-    --tasks T3 --seed 100000 \
-    --n-action-steps 50
+./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/pretrained_model" \
+    --output "$HOME/vla_lab_runs/eval_check_$(date +%Y%m%d-%H%M%S)" \
+    --seeds-dir "$HOME/lightwheel_rby1_transfer/vla_lab/eval_seeds" \
+    --n-action-steps 50 --tasks "T3" --episodes 1
 ```
-
-`--seed`는 선택한 과업별로 한 번만 실행한다. `--tasks`를 생략하면 같은 번호로 10개 과업을 한 번씩 평가한다. `--seed`와 `--seeds-dir` 중 하나만 사용한다.
 
 ### 결과 확인 및 중단 후 재개
 
-기본 출력 경로는 실행 직후 터미널에 표시된다. `results.json`에 성공률, `failure_analysis.json`에 실패 단계, `seeds/`에 실제 시드 목록이 저장된다. 과업별 폴더에 궤적과 대표 영상이, `vram-*.csv`에 GPU 메모리 사용량이 남는다.
+`--output`으로 지정한 폴더의 `results.json`에 성공률, `failure_analysis.json`에 실패 단계, `vram-*.csv`에 GPU 메모리 사용량이 기록된다. 과업별 `eval_settings.json`에서 실제 시드와 모델 경로, 최대 스텝, 행동 실행 길이를 확인할 수 있다.
 
-이전 결과를 이어서 평가하려면 기존과 같은 모델·과업·시드·실행 길이를 유지한다. 아래 `--output`에 기존 결과 폴더를 지정한다.
+재개할 때는 모델, 과업, 시드, 행동 실행 길이를 유지하고 `--output`에 기존 평가 폴더를 지정한다.
 
 ```bash
-python vla_lab/eval_smolvla.py \
-    --policy-path ./pretrained_model \
-    --seeds-dir ~/lightwheel_rby1_transfer/vla_lab/eval_seeds \
-    --n-action-steps 50 \
-    --output /absolute/path/to/previous_evaluation --resume
+./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/pretrained_model" \
+    --output "/absolute/path/to/previous_evaluation" \
+    --seeds-dir "$HOME/lightwheel_rby1_transfer/vla_lab/eval_seeds" \
+    --n-action-steps 50 --resume
 ```
 
 <a id="training"></a>
@@ -122,11 +111,11 @@ python vla_lab/reproduce.py train \
 ### 직접 학습한 체크포인트 평가
 
 ```bash
-python vla_lab/eval_smolvla.py \
-    --policy-path runs/final/checkpoints/025000/pretrained_model \
-    --seeds-dir ~/lightwheel_rby1_transfer/vla_lab/eval_seeds \
-    --n-action-steps 50 \
-    --output runs/eval-final
+./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/runs/final/checkpoints/025000/pretrained_model" \
+    --output "$PWD/runs/eval-final" \
+    --seeds-dir "$HOME/lightwheel_rby1_transfer/vla_lab/eval_seeds" \
+    --n-action-steps 50
 ```
 
 다른 조건은 입력과 출력 경로의 `final`을 해당 조건 이름으로 바꾼다. 네 조건의 공개 평가가 모두 끝나면 다음 명령으로 비교표를 만든다.

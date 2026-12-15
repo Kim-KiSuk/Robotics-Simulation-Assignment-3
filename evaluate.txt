@@ -1,12 +1,17 @@
-# 강의 실습 환경에서 최초 한 번만 저장소를 받습니다.
-conda activate lerobot-arena
-cd ~
-git clone https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git
-cd ~/Robotics-Simulation-Assignment-3
+# RB-Y1 SmolVLA · 최종 모델 평가 (25,000스텝)
+# GitHub  https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3
+# 모델    https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/tree/main/pretrained_model
+# 최초 준비  강의 실습 환경과 Git LFS가 설치된 PC에서 다음 세 줄을 한 번 실행합니다.
+# git clone https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git ~/Robotics-Simulation-Assignment-3
+# cd ~/Robotics-Simulation-Assignment-3
+# git lfs pull
 
-# T1~T10 평가. 다른 시드로 평가할 때는 --seeds-dir 경로만 바꿉니다.
-# Git LFS 포인터만 있는 경우 첫 실행에서 가중치를 자동으로 받습니다.
-python vla_lab/eval_smolvla.py \
-    --policy-path ./pretrained_model \
-    --seeds-dir ~/lightwheel_rby1_transfer/vla_lab/eval_seeds \
+# T1~T10 공개 평가  과업당 50회, 총 500회
+# 미공개 평가 시 --seeds-dir 경로만 T1.json부터 T10.json까지 들어 있는 폴더로 바꿉니다.
+conda activate lerobot-arena
+cd ~/Robotics-Simulation-Assignment-3
+./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/pretrained_model" \
+    --output "$HOME/vla_lab_runs/eval_assignment3_$(date +%Y%m%d-%H%M%S)" \
+    --seeds-dir "$HOME/lightwheel_rby1_transfer/vla_lab/eval_seeds" \
     --n-action-steps 50

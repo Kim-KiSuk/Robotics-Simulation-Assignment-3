@@ -16,3 +16,10 @@ __pycache__/
 *.pptx
 *.ppt
 RB-Y1_SmolVLA*.pdf
+
+# Only the final policy and its input/output statistics belong in Git.
+!/pretrained_model/model.safetensors
+!/pretrained_model/policy_preprocessor_step_5_normalizer_processor.safetensors
+!/pretrained_model/policy_postprocessor_step_0_unnormalizer_processor.safetensors
+training_state/
+checkpoints/

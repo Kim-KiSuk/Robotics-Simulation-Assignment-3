@@ -54,3 +54,31 @@ def prepare():
     if (lib / "libstdc++.so.6").exists():
         prepend("LD_PRELOAD", lib / "libstdc++.so.6")
     return env
+
+
+def validate_checkpoint(model):
+    """Require a complete LeRobot directory. Never substitute a different checkpoint."""
+    import hashlib
+    import json
+
+    for name in ("model.safetensors", "config.json", "policy_preprocessor.json", "policy_postprocessor.json"):
+        path = model / name
+        if not path.is_file():
+            raise SystemExit(f"체크포인트 파일이 없습니다. {path}")
+        if name.startswith("policy_"):
+            for step in json.loads(path.read_text())["steps"]:
+                if step.get("state_file") and not (model / step["state_file"]).is_file():
+                    raise SystemExit(f"정규화 통계 파일이 없습니다. {model / step['state_file']}")
+    with (model / "model.safetensors").open("rb") as weights:
+        if weights.readline(128).startswith(b"version https://git-lfs.github.com/spec/"):
+            raise SystemExit("Git LFS 포인터만 있습니다. 저장소 루트에서 git lfs pull 을 실행하세요.")
+        if model == ROOT / "pretrained_model":
+            weights.seek(0)
+            digest = hashlib.file_digest(weights, "sha256").hexdigest()
+            if digest != "2d3fbce30d8520df1641545d7add80e86c9fc623241189b03b3dfbf3a17a79e5":
+                raise SystemExit("제출 모델의 SHA-256이 원본과 다릅니다. 가중치를 확인하세요.")
+
+
+if __name__ == "__main__":
+    validate_checkpoint(Path(sys.argv[1]).expanduser().resolve())
+    prepare()

@@ -9,7 +9,7 @@
 | **어떻게 바꿨나?** | 영상에서 위치 단서를 읽는 **비전 인코더**를 학습하고, 예측 동작이 손끝을 시범과 같은 곳에 보내도록 **손끝 위치 손실**을 추가했다. |
 | **무엇이 달라졌나?** | 같은 500건에서 파지 실패는 **115 → 21건**, 전체 성공률은 **56.2% → 82.4%**로 **26.2%p** 올랐다. |
 
-[평가 명령어 TXT](evaluate.txt) · [T1~T10 평가 영상](docs/VIDEOS.md) · [최종 가중치](pretrained_model/model.safetensors)
+[평가 명령어 TXT](evaluate.txt) · [T1~T10 평가 영상](docs/VIDEOS.md) · [최종 모델 · Git LFS](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/tree/main/pretrained_model)
 ## 1. 베이스라인에서 어떤 문제가 보였나?
 
 T3의 목표는 케첩 병을 들어 바구니에 넣는 것이다. 아래 두 영상은 **같은 위치에 병을 놓고** 시작했다. 왼쪽에서는 그리퍼가 병을 밀고 빈손으로 올라온다. 오른쪽에서는 손가락 사이에 병이 들어와 함께 올라간다.
@@ -130,50 +130,64 @@ T3에서는 접근 실패를 먼저 제외한 뒤 **병을 3cm 이상 들어 올
 | 데이터 | 과업별 오라클 시범 50개씩 총 500개, 188,466프레임. 네 조건 모두 같은 데이터 사용 |
 | 학습 | 각 조건을 lerobot/smolvla_base에서 시작, 배치 16, 시드 1000, 25,000스텝 마지막 체크포인트 |
 | 환경 | 기존 장면·로봇·자기충돌 설정·카메라 3대·15fps·성공 판정·과업별 최대 스텝 유지 |
-| 평가 | 과업마다 공개 시드 100000~100049, 행동 묶음과 실행 길이 모두 50스텝. |
+| 평가 | 과업마다 공개 시드 `100000~100049`, 행동 묶음과 실행 길이 모두 50스텝. |
 | 제출 모델 | 학습 6시간 3분 · 평가 8시간 9분. nvidia-smi 기준 최대 학습 7,042MiB, 평가 5,323MiB |
 
 **시범 수집** 과업마다 시드 0부터 시작해 실패하면 다음 시드로 넘어갔다. 총 508회 중 실패 8회를 제외하고 성공 시범 500개를 저장했다. [실제 수집 시드](configs/demo_seeds.json)는 `0~54`로, 공개 평가 시드(`100000~100049`)와 겹치지 않는다.
 
 ## 6. 제출 모델 평가
 
-강의 실습 환경에서 저장소의 [최종 가중치](pretrained_model/model.safetensors)를 사용한다. 제출 모델은 **④ 비전 인코더 전체 학습 + TCP 위치 손실** 조건의 25,000스텝 체크포인트다. 공개 시드에서 412/500회 성공했다.
+[최종 모델 폴더 · Git LFS](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/tree/main/pretrained_model) · [평가 명령어 TXT](evaluate.txt) · [미공개 시드와 평가 재개](docs/REPRODUCE.md#evaluation)
 
-[평가 명령어 TXT](evaluate.txt) · [시드 지정과 평가 재개](docs/REPRODUCE.md#evaluation)
+제출 모델은 **④ 비전 인코더 전체 학습 + TCP 위치 손실**의 25,000스텝 체크포인트 한 개다. 공개 시드 500회 중 412회 성공했다. `pretrained_model/`에 가중치, 정책 설정, 전처리·후처리 설정과 정규화 통계, 학습 설정이 함께 있다. 학습 재개용 `training_state/`와 중간 체크포인트는 제외했다.
 
-### 1) 처음 한 번만 저장소 받기
+### 처음 한 번만 저장소와 모델 받기
+
+강의 실습 환경과 Git LFS가 설치된 PC에서 실행한다. 이미 복제했다면 저장소 루트에서 `git pull --ff-only`와 `git lfs pull`로 갱신한다.
 
 ```bash
 conda activate lerobot-arena
 cd ~
 git clone https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git
 cd ~/Robotics-Simulation-Assignment-3
+git lfs pull
 ```
 
-이미 복제했다면 저장소 폴더에서 `git pull --ff-only`로 업데이트한다. Git LFS 포인터만 받았다면 첫 평가 때 가중치(약 865MiB)를 자동으로 내려받아 검증한다. 별도 폴더 생성이나 압축 해제는 필요 없다.
+### 최종 모델 평가하기
 
-### 2) 저장소 루트에서 평가하기
+저장소 루트에서 아래 명령을 실행한다. 데이터 수집과 학습은 생략한다.
 
 ```bash
-python vla_lab/eval_smolvla.py \
-    --policy-path ./pretrained_model \
-    --seeds-dir ~/lightwheel_rby1_transfer/vla_lab/eval_seeds \
+./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/pretrained_model" \
+    --output "$HOME/vla_lab_runs/eval_assignment3_$(date +%Y%m%d-%H%M%S)" \
+    --seeds-dir "$HOME/lightwheel_rby1_transfer/vla_lab/eval_seeds" \
     --n-action-steps 50
 ```
 
-**시드를 바꾸려면 `--seeds-dir` 뒤의 경로만 수정한다.** 강의 형식의 `T1.json`부터 `T10.json`까지 들어 있는 폴더를 지정한다. 공개 시드는 과업당 50회, 총 500회 평가한다. 결과는 실행마다 `~/vla_lab_runs/eval_assignment3_날짜-시각/`에 저장한다.
+`--policy-path`는 위에서 받은 [pretrained_model/](pretrained_model/)을 직접 가리킨다. **미공개 평가는 `--seeds-dir` 경로만 바꾼다.** 각 과업의 시드 50개를 담은 `T1.json`부터 `T10.json`까지 준비한다. 결과는 실행마다 새 폴더에 저장한다.
 
-### 한 과업에서 시드 하나만 확인하기
+## 7. 실험 재현 순서
+
+[강의 코드 변경분](patches/lightwheel.patch) · [LeRobot 변경분](patches/lerobot.patch) · [네 조건의 설정](configs/) · [상세 재현 절차](docs/REPRODUCE.md#training)
+
+1. **데이터 수집** — 과업마다 시드 0부터 오라클 성공 시범 50개를 수집하고 총 500개를 변환·검증·병합한다.
+2. **학습** — `lerobot/smolvla_base`에서 시작해 같은 병합 데이터로 25,000스텝 학습한다. `final`은 비전 인코더 전체 학습과 TCP 위치 손실을 함께 적용한다.
+3. **평가** — 직접 학습한 최종 체크포인트를 T1~T10에서 과업당 50회 평가한다. 행동 50스텝을 실행한 뒤 다시 추론한다.
 
 ```bash
-python vla_lab/eval_smolvla.py --tasks T3 --seed 100000 --n-action-steps 50
+python vla_lab/reproduce.py collect --root runs/datasets/vla_lab
+
+python vla_lab/reproduce.py train \
+    --condition final \
+    --dataset runs/datasets/vla_lab/merged/RBY1-T1-T10-Oracle
+
+./vla_lab/eval_smolvla.sh \
+    --policy-path "$PWD/runs/final/checkpoints/025000/pretrained_model" \
+    --output "$PWD/runs/eval-final" \
+    --seeds-dir "$HOME/lightwheel_rby1_transfer/vla_lab/eval_seeds" \
+    --n-action-steps 50
 ```
-
-`--policy-path`를 생략하면 저장소의 `pretrained_model/`을 사용한다. 평가에 필요한 설정과 정규화 통계는 [configs/inference/](configs/inference/)에서 불러온다.
-
-### 학습부터 재현하는 경우
-
-과업별 오라클 시범 50개 수집·병합 → 동일한 시범 500개로 25,000스텝 학습 → 위 평가 명령의 `--policy-path`에 학습한 모델 경로 지정. [네 조건별 재현 명령](docs/REPRODUCE.md#training)은 별도 문서에 정리했다.
 
 ## 참고
 
