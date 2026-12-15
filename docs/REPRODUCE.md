@@ -1,8 +1,8 @@
 # RB-Y1 실험 재현
 
-아래 명령은 Linux에서 이 저장소의 루트를 기준으로 실행한다. 강의 12주차 51~53쪽 및 VLA 실습 매뉴얼의 환경을 사용한다. 원본 저장소를 직접 수정하지 않고 두 소스 트리의 별도 복사본에 패치를 적용한다.
+아래 명령은 Linux Bash에서 실행한다. 강의 12주차 51~53쪽 및 VLA 실습 매뉴얼의 환경을 사용한다. 원본 저장소를 직접 수정하지 않고 두 소스 트리의 별도 복사본에 패치를 적용한다.
 
-## 1. 준비
+## 1. 환경과 Git 다운로드
 
 Python 3.11, Isaac Sim 5.1, Isaac Lab 2.3, LeRobot 0.4.3, FFmpeg 7.1.1, Pinocchio 4.1.0이 설치된 강의용 lerobot-arena 환경과 Lightwheel 캐시를 사용한다. 빈 PC에서는 강의 매뉴얼에 따라 NVIDIA 드라이버, Miniforge, Isaac Sim 라이선스 및 아래 두 에셋 저장소를 먼저 준비한다. 이미 있는 저장소의 체크아웃은 변경하지 않는다.
 
@@ -13,73 +13,154 @@ Python 3.11, Isaac Sim 5.1, Isaac Lab 2.3, LeRobot 0.4.3, FFmpeg 7.1.1, Pinocchi
 | [lightwheel_rby1_transfer](https://github.com/cailab-hy/lightwheel_rby1_transfer) | 6e869d5c95341c740e38fa8bebcc658bfaa6c64f |
 | [LeRobot](https://github.com/huggingface/lerobot) | 0b067df57d21d3a02d6c511f1609172fa39ac29b |
 
+**제출 모델만 평가하려면** [평가 명령 파일](../evaluate.txt)을 새 폴더에 내려받아 `bash evaluate.txt`를 실행한다. 프로젝트 복제부터 결과 집계까지 한 번에 진행한다. 아래는 준비 단계를 나누어 실행하거나 학습을 재현할 때 사용한다. 중복으로 복제할 필요는 없다.
+
+기본 에셋 경로는 `~/IsaacLab_RS`와 `~/rby1-sim-isaac`이다. 다른 위치를 쓰면 `RBY1_ISAACLAB_ROOT`와 `RBY1_SIM_ROOT`를 지정한다. 새 폴더에서 아래 명령을 실행하고 각 단계가 성공한 뒤 다음 단계로 넘어간다.
+
+```bash
+# 1. 프로젝트 다운로드
+git clone --depth 1 https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git Robotics-Simulation-Assignment-3
+cd Robotics-Simulation-Assignment-3
+
+# 2. 강의 코드와 LeRobot의 실험 버전을 별도 폴더에 받아 변경분 적용
+git clone --no-checkout https://github.com/cailab-hy/lightwheel_rby1_transfer.git .work/lightwheel_rby1_transfer
+git -C .work/lightwheel_rby1_transfer checkout --detach 6e869d5c95341c740e38fa8bebcc658bfaa6c64f
+git -C .work/lightwheel_rby1_transfer apply "$PWD/patches/lightwheel.patch"
+
+git clone --no-checkout https://github.com/huggingface/lerobot.git .work/lerobot
+git -C .work/lerobot checkout --detach 0b067df57d21d3a02d6c511f1609172fa39ac29b
+git -C .work/lerobot apply "$PWD/patches/lerobot.patch"
+```
+
+강의 환경에 캐시가 없으면 패키지 버전은 `.work/lightwheel_rby1_transfer/vla_lab/requirements-lock.txt`와 맞추고 다음을 한 번 실행한다.
+
 ```bash
 conda activate lerobot-arena
-./scripts/setup.sh
-source scripts/env.sh
-```
-
-기본 위치는 ~/IsaacLab_RS와 ~/rby1-sim-isaac이다. 위치가 다르면 RBY1_ISAACLAB_ROOT와 RBY1_SIM_ROOT를 지정한다. setup.sh는 마지막 두 저장소를 .work/에 생성한다. 강의용 복사본이 있으면 다음 명령으로 네트워크 없이 준비할 수 있다.
-
-```bash
-LIGHTWHEEL_SOURCE="$HOME/lightwheel_rby1_transfer" LEROBOT_SOURCE="$HOME/lerobot" ./scripts/setup.sh
-```
-
-패키지 버전은 .work/lightwheel_rby1_transfer/vla_lab/requirements-lock.txt를 따른다. 첫 실행 때 캐시가 없다면 아래를 실행한다.
-
-```bash
 hf download lerobot/smolvla_base
 hf download HuggingFaceTB/SmolVLM2-500M-Video-Instruct
-./.work/lightwheel_rby1_transfer/vla_lab/fetch_assets.sh
+python .work/lightwheel_rby1_transfer/vla_lab/scripts/fetch_assets.py
 ```
 
-## 2. 제출 모델 한 개만 평가하기
+## 2. 제출 모델 평가
 
-[평가 명령 파일](../evaluate.txt)의 실행 위치는 이 저장소 루트다. [실행 스크립트](../vla_lab/eval_smolvla.sh)가 패치한 LeRobot 경로를 활성화하고 `.work/lightwheel_rby1_transfer/vla_lab/eval_smolvla.sh`로 모든 인자를 전달한다.
+1번에서 받은 저장소 루트에서 [evaluate.txt](../evaluate.txt)의 **3번 블록**으로 [Release v1.0](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/tag/v1.0)의 최종 모델을 다운로드하고 SHA-256을 확인한다. 이미 받은 `rby1-smolvla-025000.tar`는 `models/`에 넣어 두면 검증과 압축 해제만 수행한다. 이어서 **4번 블록**을 실행한다.
 
-[Release v1.0](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/tag/v1.0)의 rby1-smolvla-025000.tar에는 최종 모델과 전처리·후처리 설정, 정규화 통계만 담았다. 직접 받은 경우 models/에 넣는다. 원격 다운로드와 로컬 파일 모두 동일한 SHA-256을 확인한다.
+| 실행 목적 | 4번 블록에서 지정할 값 |
+|---|---|
+| 전체 공개 평가 | 기본값 그대로 T1~T10 각 50회, 행동 실행 길이 50스텝 |
+| T3 한 회 확인 | `for task in T3; do`, `--episodes 1`, `out="$PWD/runs/smoke"` |
+| 미공개 평가 | `seeds`를 조교가 제공한 T1.json~T10.json 폴더로, `out`을 새 경로로 지정 |
+| 중단 후 재개 | 모델·시드·출력 폴더·평가 설정을 그대로 두고 `--n-action-steps 50` 뒤에 `--resume` 추가 |
+
+강의 제출 형식이 필요하면 4번 전체를 다음 명령으로 대체할 수 있다. 두 방식 모두 같은 강의 평가기와 모델을 사용한다. 평가 횟수나 시드가 달라질 때마다 새 출력 폴더를 사용한다.
 
 ```bash
-./scripts/model.sh
-source scripts/env.sh
-"$lab/run_python.sh" scripts/check_model.py models/pretrained_model
-./vla_lab/eval_smolvla.sh --policy-path "$PWD/models/pretrained_model" --output "$PWD/runs/smoke" --n-action-steps 50 --tasks T3 --episodes 1
+conda activate lerobot-arena
 ./vla_lab/eval_smolvla.sh \
     --policy-path "$PWD/models/pretrained_model" \
     --output "$HOME/vla_lab_runs/eval_assignment3" \
     --n-action-steps 50
 ```
 
-첫 번째 검사는 합성 입력 한 번으로 파일과 출력 형태만 확인한다. 다음 명령은 실제 시뮬레이션 한 회, 마지막 명령은 전체 평가다. 입력·시드·과업 수가 달라지면 새 출력 폴더를 사용한다. 중단 후 같은 모델과 조건으로 같은 명령에 `--resume`을 추가하면 저장이 완료된 에피소드부터 확인한다. 조교 평가에는 별도 출력 경로와 시드 폴더를 쓴다.
-
-```bash
-./vla_lab/eval_smolvla.sh \
-    --policy-path "$PWD/models/pretrained_model" \
-    --output "$HOME/vla_lab_runs/eval_assignment3_private" \
-    --n-action-steps 50 \
-    --seeds-dir /absolute/path/to/eval_seeds
-```
-
-시드 파일 이름과 JSON 구조는 강의 eval_seeds 디렉터리를 따른다. 추가 옵션은 강의 평가기에 그대로 전달한다. 평가 출력에는 results.json, failure_analysis.json, 과업별 episodes.json, 시드별 궤적과 영상, 최대 VRAM 확인용 CSV가 포함된다.
+출력 폴더에서 `results.json`, `failure_analysis.json`, 과업별 `episodes.json`, 시드별 궤적, 대표 영상과 VRAM CSV를 확인한다.
 
 ## 3. 시범 수집부터 네 조건 학습까지
 
-원래 시범 500개가 있으면 수집 단계를 건너뛴다. 기본 경로는 ~/datasets/vla_lab/merged/RBY1-T1-T10-Oracle이다. 새로 수집하면 아래처럼 새 경로를 사용한다. 각 과업의 시드 0부터 순서대로 시도하고 성공한 50개를 저장해 변환·검증 후 병합한다. 시뮬레이터 환경에 따라 성공한 시드가 달라질 수 있으므로 [실험 기록](../configs/demo_seeds.json)과 대조한다.
+1번에서 준비한 저장소 루트에서 다음 환경을 설정한다. 이후 명령은 같은 터미널에서 실행한다.
 
 ```bash
-export RBY1_DATASETS_ROOT="$PWD/runs/datasets"
-./scripts/data.sh
+eval "$(conda shell.bash hook)"
+conda activate lerobot-arena
+lab="$PWD/.work/lightwheel_rby1_transfer"
+scripts="$lab/vla_lab/scripts"
+export RBY1_REPOS_ROOT="${RBY1_REPOS_ROOT:-$HOME}"
+export RBY1_LEROBOT_ROOT="$PWD/.work/lerobot"
+export PYTHONPATH="$lab/scripts:$RBY1_LEROBOT_ROOT/src:$scripts${PYTHONPATH:+:$PYTHONPATH}"
+export LD_LIBRARY_PATH="$CONDA_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+if [ -f "$CONDA_PREFIX/lib/libstdc++.so.6" ]; then
+  export LD_PRELOAD="$CONDA_PREFIX/lib/libstdc++.so.6${LD_PRELOAD:+:$LD_PRELOAD}"
+fi
+export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
 ```
 
-기존 병합본 경로를 직접 지정하려면 VLA_DATASET_ROOT를 설정한다. 실험마다 같은 입력을 사용한다. 네 조건을 순차 실행하려면 다음을 사용한다. 최종 모델 하나만 학습하려면 루프 목록에서 final만 남긴다.
+### 시범 수집과 변환
+
+기존 시범 500개가 있으면 아래 수집 블록은 건너뛴다. 기본 병합본은 `~/datasets/vla_lab/merged/RBY1-T1-T10-Oracle`이다. 새로 수집하면 과업별로 시드 0부터 순서대로 시도해 성공한 50개를 저장한다. 성공 시드는 시뮬레이션에 따라 달라질 수 있으므로 [실험 기록](../configs/demo_seeds.json)과 대조한다.
 
 ```bash
-set -e
-for name in baseline vision tcp final; do
-  ./scripts/train.sh "$name"
-  ./vla_lab/eval_smolvla.sh --policy-path "$PWD/runs/$name/checkpoints/025000/pretrained_model" \
-      --output "$PWD/runs/eval-$name" --n-action-steps 50
-done
+export VLA_DATASET_ROOT="$PWD/runs/datasets/vla_lab/merged/RBY1-T1-T10-Oracle"
+(
+  set -e
+  root="$PWD/runs/datasets/vla_lab"
+  for task in T{1..10}; do
+    dest="$root/$task/oracle"
+    [[ ! -e "$dest" && ! -e "${dest}_raw" ]] || { echo "이미 데이터가 있음 $dest"; exit 1; }
+    python "$scripts/collect_oracle.py" --task "$task" --num-demos 50 \
+      --seed-start 0 --max-attempts 10000 --output "$dest"
+    python "$lab/scripts/export_dataset.py" --output "$dest" --format rby1 --validate
+  done
+  python "$scripts/merge_datasets.py" --inputs "$root"/T{1..10}/oracle --output "$VLA_DATASET_ROOT"
+)
+```
+
+### 학습과 평가
+
+기존 병합본이 다른 경로에 있으면 `VLA_DATASET_ROOT`를 그 경로로 설정한다. 아래 명령은 최종 조건 하나를 학습하고 평가한다. 네 조건을 한 번씩 재현하려면 실행 전에 `for name in final; do`를 `for name in baseline vision tcp final; do`로 바꾼다. 각 조건은 같은 병합본과 기본 모델에서 시작한다.
+
+```bash
+(
+  set -e
+  data="${VLA_DATASET_ROOT:-$HOME/datasets/vla_lab/merged/RBY1-T1-T10-Oracle}"
+  python -c 'import json,sys; a=json.load(open(sys.argv[1])); assert [a[k] for k in ("total_episodes","total_tasks","fps")]==[500,10,15]' "$data/meta/info.json"
+  seeds="$lab/vla_lab/eval_seeds"
+  for name in final; do
+    case "$name" in
+      baseline|tcp) tune=false; freeze=true; cap=7 ;;
+      vision|final) tune=true; freeze=false; cap=12 ;;
+      *) exit 2 ;;
+    esac
+    args=(--policy.freeze_vision_encoder="$freeze" --policy.train_expert_only=true --policy.tune_full_vision_encoder="$tune")
+    if [[ "$name" == tcp || "$name" == final ]]; then
+      geom="$(python "$scripts/tcp_policy_config.py" --action-loss "$data")"
+      args+=(--policy.action_tcp_loss="$geom")
+    fi
+    python "$scripts/vram_monitor.py" --out "$PWD/runs/logs/train-$name.csv" -- \
+      python "$scripts/train_smolvla.py" --max-vram-gb "$cap" -- \
+        --policy.path=lerobot/smolvla_base \
+        --policy.device=cuda \
+        --policy.push_to_hub=false \
+        --policy.scheduler_decay_steps=25000 \
+        --dataset.repo_id=local/RBY1-T1-T10-Oracle \
+        --dataset.root="$data" \
+        --rename_map='{"observation.images.front": "observation.images.camera1", "observation.images.left": "observation.images.camera2", "observation.images.right": "observation.images.camera3"}' \
+        --batch_size=16 \
+        --steps=25000 \
+        --save_freq=5000 \
+        --log_freq=100 \
+        --num_workers=4 \
+        --seed=1000 \
+        --wandb.enable=false \
+        --output_dir="$PWD/runs/$name" "${args[@]}"
+
+    model="$PWD/runs/$name/checkpoints/025000/pretrained_model"
+    out="$PWD/runs/eval-$name"
+    mkdir -p "$out"
+    for task in T{1..10}; do
+      python "$scripts/vram_monitor.py" --out "$out/vram-$task-$(date +%Y%m%d-%H%M%S).csv" -- \
+        python "$scripts/eval_smolvla.py" --task "$task" \
+          --policy-path "$model" --output "$out" \
+          --seeds-dir "$seeds" --episodes 50 --n-action-steps 50
+      test -s "$out/$task/summary.json"
+    done
+    python "$scripts/eval_summary.py" --output "$out"
+    python "$scripts/failure_analysis.py" --eval "$out"
+  done
+)
+```
+
+네 조건의 평가를 모두 마친 경우 다음 명령으로 비교표를 다시 만든다.
+
+```bash
 python scripts/summarize.py --from-eval runs/eval-{baseline,vision,tcp,final} --output runs/recomputed
 ```
 
@@ -87,7 +168,7 @@ python scripts/summarize.py --from-eval runs/eval-{baseline,vision,tcp,final} --
 
 - [Lightwheel 패치](../patches/lightwheel.patch)는 학습 메모리 한도 지정, RGB 버퍼 준비 확인, 중단 평가 복구, TCP 형상 추출 및 진단 코드를 포함한다. 시범은 기본 오라클과 변환기로 수집했다. 렌더링 재시도 중 물리 시간을 진행하지 않는다.
 - [LeRobot 패치](../patches/lerobot.patch)는 SmolVLA 설정과 모델 변경분이다. 인코더 전체 학습은 expert 전용 동결 처리 뒤 vision_model을 학습 가능하게 만든다. TCP 손실은 흐름 예측으로 복원한 행동과 시범의 양팔 관절을 순기구학으로 변환한다. 양손의 XYZ 여섯 성분을 0.10m 단위로 정규화해 평균제곱오차를 더한다. 평가에는 기본 select_action을 사용한다.
-- [학습 설정](../configs/)은 저장된 train_config.json에서 개인 경로만 치환했다. 재현 실행은 scripts/train.sh를 쓴다. 소스에 남은 다른 연구용 옵션은 네 조건에서 비활성화했다. 동결 조건은 7GiB, 전체 학습은 12GiB의 PyTorch 할당 상한을 사용했다. 이는 실제 사용량과 다르다. 실제 nvidia-smi 로그는 results/의 CSV에 있다. 원본 베이스라인의 별도 VRAM 시계열은 확보하지 못했다.
+- [학습 설정](../configs/)은 저장된 train_config.json에서 개인 경로만 치환했다. 위 네 가지 설정의 원본은 [학습 스크립트](../scripts/train.sh)에서 확인할 수 있다. 소스에 남은 다른 연구용 옵션은 네 조건에서 비활성화했다. 동결 조건은 7GiB, 전체 학습은 12GiB의 PyTorch 할당 상한을 사용했다. 이는 실제 사용량과 다르다. 실제 nvidia-smi 로그는 results/의 CSV에 있다. 원본 베이스라인의 별도 VRAM 시계열은 확보하지 못했다.
 - [에피소드 표](../results/episodes.csv)의 한 행은 조건·과업·시드 하나다. 각 조건의 공개 시드 중복 및 누락을 검사하고 총 성공, 단계별 실패, 같은 시드의 전환, T3 거리 중앙값을 계산한다. 빈 거리 값은 T3 이외의 과업이다. 학습 시드 간 변동과 공개 시드 이외의 일반화는 측정하지 않았다.
 
 ## 5. 원본과 변경 이력
