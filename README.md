@@ -9,7 +9,7 @@
 | **어떻게 바꿨나?** | 영상에서 위치 단서를 읽는 **비전 인코더**를 학습하고, 예측 동작이 손끝을 시범과 같은 곳에 보내도록 **손끝 위치 손실**을 추가했다. |
 | **무엇이 달라졌나?** | 같은 500건에서 파지 실패는 **115 → 21건**, 전체 성공률은 **56.2% → 82.4%**로 **26.2%p** 올랐다. |
 
-[평가 명령어 TXT](evaluate.txt) · [T1~T10 평가 영상](docs/VIDEOS.md) · [최종 모델 다운로드](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/tag/v1.0)
+[평가 명령어 TXT](evaluate.txt) · [T1~T10 평가 영상](docs/VIDEOS.md) · [최종 가중치](pretrained_model/model.safetensors)
 ## 1. 베이스라인에서 어떤 문제가 보였나?
 
 T3의 목표는 케첩 병을 들어 바구니에 넣는 것이다. 아래 두 영상은 **같은 위치에 병을 놓고** 시작했다. 왼쪽에서는 그리퍼가 병을 밀고 빈손으로 올라온다. 오른쪽에서는 손가락 사이에 병이 들어와 함께 올라간다.
@@ -137,11 +137,11 @@ T3에서는 접근 실패를 먼저 제외한 뒤 **병을 3cm 이상 들어 올
 
 ## 6. 제출 모델 평가
 
-강의용 `lerobot-arena` 환경에서 **④ 비전 인코더 전체 학습 + TCP 위치 손실** 모델을 평가한다. [최종 가중치](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/download/v1.0/rby1-smolvla-025000.tar)는 25,000스텝 체크포인트 한 개다. 시범 수집과 학습은 생략한다.
+강의 실습 환경에서 저장소의 [최종 가중치](pretrained_model/model.safetensors)를 사용한다. 제출 모델은 **④ 비전 인코더 전체 학습 + TCP 위치 손실** 조건의 25,000스텝 체크포인트다. 공개 시드에서 412/500회 성공했다.
 
-[평가 명령어 TXT](evaluate.txt) · [시드 지정 및 결과 확인](docs/REPRODUCE.md#evaluation)
+[평가 명령어 TXT](evaluate.txt) · [시드 지정과 평가 재개](docs/REPRODUCE.md#evaluation)
 
-### 1) GitHub에서 코드 받기
+### 1) 처음 한 번만 저장소 받기
 
 ```bash
 conda activate lerobot-arena
@@ -150,36 +150,26 @@ git clone https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git
 cd ~/Robotics-Simulation-Assignment-3
 ```
 
-### 2) 최종 가중치를 별도 폴더에 받기
+이미 복제했다면 저장소 폴더에서 `git pull --ff-only`로 업데이트한다. Git LFS 포인터만 받았다면 첫 평가 때 가중치(약 865MiB)를 자동으로 내려받아 검증한다. 별도 폴더 생성이나 압축 해제는 필요 없다.
 
-```bash
-mkdir -p ~/vla_lab_runs/assignment3
-curl -fL https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/download/v1.0/rby1-smolvla-025000.tar \
-    -o ~/vla_lab_runs/rby1-smolvla-025000.tar
-tar -xf ~/vla_lab_runs/rby1-smolvla-025000.tar -C ~/vla_lab_runs/assignment3
-```
-
-압축을 풀면 `~/vla_lab_runs/assignment3/pretrained_model/`에 가중치와 전처리·후처리 설정, 정규화 통계가 함께 들어간다. 이 폴더를 통째로 다른 위치에 옮겼다면 아래 `--policy-path`에 그 경로를 넣는다.
-
-### 3) 시드를 지정해 평가하기
+### 2) 저장소 루트에서 평가하기
 
 ```bash
 python vla_lab/eval_smolvla.py \
-    --policy-path ~/vla_lab_runs/assignment3/pretrained_model \
+    --policy-path ./pretrained_model \
     --seeds-dir ~/lightwheel_rby1_transfer/vla_lab/eval_seeds \
     --n-action-steps 50
 ```
 
-**다른 시드로 평가할 때는 `--seeds-dir` 경로만 바꾼다.** 해당 폴더에 강의 형식의 `T1.json`부터 `T10.json`까지 둔다. 공개 시드 기준 과업당 50회, 총 500회 평가하며, 결과는 매번 `~/vla_lab_runs/eval_assignment3_날짜-시각/`에 따로 저장된다.
+**시드를 바꾸려면 `--seeds-dir` 뒤의 경로만 수정한다.** 강의 형식의 `T1.json`부터 `T10.json`까지 들어 있는 폴더를 지정한다. 공개 시드는 과업당 50회, 총 500회 평가한다. 결과는 실행마다 `~/vla_lab_runs/eval_assignment3_날짜-시각/`에 저장한다.
 
-한 과업에서 특정 시드 한 개만 확인하려면 다음 명령의 `100000`을 바꾼다.
+### 한 과업에서 시드 하나만 확인하기
 
 ```bash
-python vla_lab/eval_smolvla.py \
-    --policy-path ~/vla_lab_runs/assignment3/pretrained_model \
-    --tasks T3 --seed 100000 \
-    --n-action-steps 50
+python vla_lab/eval_smolvla.py --tasks T3 --seed 100000 --n-action-steps 50
 ```
+
+`--policy-path`를 생략하면 저장소의 `pretrained_model/`을 사용한다. 평가에 필요한 설정과 정규화 통계는 [configs/inference/](configs/inference/)에서 불러온다.
 
 ### 학습부터 재현하는 경우
 

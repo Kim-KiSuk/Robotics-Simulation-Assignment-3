@@ -1,22 +1,12 @@
-# 강의 실습 환경의 터미널에 순서대로 입력합니다.
-# 1. 코드 다운로드 (최초 1회)
+# 강의 실습 환경에서 최초 한 번만 저장소를 받습니다.
 conda activate lerobot-arena
 cd ~
 git clone https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git
 cd ~/Robotics-Simulation-Assignment-3
 
-# 2. 최종 모델 다운로드 및 압축 해제 (최초 1회)
-mkdir -p ~/vla_lab_runs/assignment3
-curl -fL https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/download/v1.0/rby1-smolvla-025000.tar \
-    -o ~/vla_lab_runs/rby1-smolvla-025000.tar
-tar -xf ~/vla_lab_runs/rby1-smolvla-025000.tar -C ~/vla_lab_runs/assignment3
-
-# 3. T1~T10 각 50회 평가
-# 미공개 평가에서는 --seeds-dir 뒤의 경로만 T1.json~T10.json이 있는 폴더로 바꿉니다.
-# 재평가할 때는 아래 세 명령만 실행합니다. 매번 새 결과 폴더가 생성됩니다.
-conda activate lerobot-arena
-cd ~/Robotics-Simulation-Assignment-3
+# T1~T10 평가. 다른 시드로 평가할 때는 --seeds-dir 경로만 바꿉니다.
+# Git LFS 포인터만 있는 경우 첫 실행에서 가중치를 자동으로 받습니다.
 python vla_lab/eval_smolvla.py \
-    --policy-path ~/vla_lab_runs/assignment3/pretrained_model \
+    --policy-path ./pretrained_model \
     --seeds-dir ~/lightwheel_rby1_transfer/vla_lab/eval_seeds \
     --n-action-steps 50

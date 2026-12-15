@@ -11,21 +11,17 @@ git clone https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git
 cd ~/Robotics-Simulation-Assignment-3
 ```
 
-```bash
-mkdir -p ~/vla_lab_runs/assignment3
-curl -fL https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/download/v1.0/rby1-smolvla-025000.tar \
-    -o ~/vla_lab_runs/rby1-smolvla-025000.tar
-tar -xf ~/vla_lab_runs/rby1-smolvla-025000.tar -C ~/vla_lab_runs/assignment3
-```
+이미 복제한 저장소는 해당 폴더에서 `git pull --ff-only`로 갱신한다. ZIP으로 받았다면 압축을 푼 폴더를 저장소 루트로 사용한다.
 
-[최종 모델](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/download/v1.0/rby1-smolvla-025000.tar)을 브라우저로 받았다면 압축을 풀고 `pretrained_model` 폴더를 그대로 사용한다. 아카이브의 SHA-256은 [Release의 SHA256SUMS](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/download/v1.0/SHA256SUMS)와 비교할 수 있다.
-
-| 경로 | 내용 |
+| 저장소 기준 경로 | 내용 |
 |---|---|
-| `~/Robotics-Simulation-Assignment-3/` | 실행 코드와 패치 |
-| `~/vla_lab_runs/assignment3/pretrained_model/` | 모델 가중치, 설정 및 처리에 필요한 파일 6개 |
+| [pretrained_model/model.safetensors](../pretrained_model/model.safetensors) | 최종 25,000스텝 가중치 한 개 |
+| [configs/inference/](../configs/inference/) | 정책 설정, 전처리·후처리 설정, 훈련 데이터 정규화 통계 |
+| `.work/submission_model/` | 평가 코드가 자동으로 구성하는 LeRobot 체크포인트 |
 | `~/lightwheel_rby1_transfer/vla_lab/eval_seeds/` | 공개 평가 시드 목록 |
 | `~/vla_lab_runs/eval_assignment3_날짜-시각/` | 실행별 결과와 실제 사용한 시드 |
+
+[모델 준비 코드](../vla_lab/submission_model.py)는 저장소의 가중치를 검증하고 설정과 연결한다. Git LFS 포인터만 내려온 경우에는 첫 실행 시 GitHub에서 가중치 약 865MiB를 받아 `.work/`에 보관한다. SHA-256 검증을 통과해야 평가를 시작한다. 네트워크가 없는 환경에서는 미리 실제 가중치 파일을 `pretrained_model/model.safetensors`에 둔다.
 
 [실행 코드](../vla_lab/runtime.py)는 처음 실행할 때 기존 강의 저장소의 고정 커밋을 `.work/`에 복제해 실험 패치를 적용한다. 로컬에 해당 커밋이 없으면 원본 GitHub에서 받는다. 현재 작업 중인 강의 코드와 가중치 폴더는 수정하지 않는다.
 
@@ -40,7 +36,7 @@ tar -xf ~/vla_lab_runs/rby1-smolvla-025000.tar -C ~/vla_lab_runs/assignment3
 
 ## 2. 제출 모델 평가
 
-새 터미널에서는 아래 두 줄을 먼저 실행하고 필요한 평가 명령 하나를 선택한다.
+새 터미널에서는 아래 두 줄을 먼저 실행하고 필요한 평가 명령 하나를 선택한다. 제출 모델은 `--policy-path`를 생략해도 된다.
 
 ```bash
 conda activate lerobot-arena
@@ -51,7 +47,7 @@ cd ~/Robotics-Simulation-Assignment-3
 
 ```bash
 python vla_lab/eval_smolvla.py \
-    --policy-path ~/vla_lab_runs/assignment3/pretrained_model \
+    --policy-path ./pretrained_model \
     --seeds-dir ~/lightwheel_rby1_transfer/vla_lab/eval_seeds \
     --n-action-steps 50
 ```
@@ -62,7 +58,7 @@ python vla_lab/eval_smolvla.py \
 
 ```bash
 python vla_lab/eval_smolvla.py \
-    --policy-path ~/vla_lab_runs/assignment3/pretrained_model \
+    --policy-path ./pretrained_model \
     --seeds-dir /absolute/path/to/eval_seeds \
     --n-action-steps 50
 ```
@@ -73,7 +69,7 @@ python vla_lab/eval_smolvla.py \
 
 ```bash
 python vla_lab/eval_smolvla.py \
-    --policy-path ~/vla_lab_runs/assignment3/pretrained_model \
+    --policy-path ./pretrained_model \
     --tasks T3 --seed 100000 \
     --n-action-steps 50
 ```
@@ -88,7 +84,7 @@ python vla_lab/eval_smolvla.py \
 
 ```bash
 python vla_lab/eval_smolvla.py \
-    --policy-path ~/vla_lab_runs/assignment3/pretrained_model \
+    --policy-path ./pretrained_model \
     --seeds-dir ~/lightwheel_rby1_transfer/vla_lab/eval_seeds \
     --n-action-steps 50 \
     --output /absolute/path/to/previous_evaluation --resume

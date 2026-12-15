@@ -1,4 +1,4 @@
-"""Run the course evaluator on T1–T10 with one external SmolVLA model folder."""
+"""Run the course evaluator on T1–T10 using the submitted model or another checkpoint."""
 import argparse
 import json
 import subprocess
@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from runtime import PYTHON, SCRIPTS, prepare
+from submission_model import SUBMISSION, prepare_submission
 
 TASKS = [f"T{i}" for i in range(1, 11)]
 
@@ -27,7 +28,7 @@ def read_seeds(folder, task, count):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--policy-path", type=Path, required=True, help="pretrained_model folder")
+    parser.add_argument("--policy-path", type=Path, default=SUBMISSION, help="default: repository pretrained_model/")
     select = parser.add_mutually_exclusive_group()
     select.add_argument("--seeds-dir", type=Path, help="folder containing T1.json through T10.json")
     select.add_argument("--seed", type=int, help="one layout seed per selected task")
@@ -47,7 +48,14 @@ def main():
         parser.error("--seed는 한 과업당 한 번 평가할 0 이상의 정수입니다.")
     if args.episodes is not None and args.episodes < 1:
         parser.error("--episodes는 1 이상이어야 합니다.")
+    env = prepare()
+    folder = (args.seeds_dir or SCRIPTS.parent / "eval_seeds").expanduser().resolve()
+    requested = args.episodes or 50
+    seeds = {task: [args.seed] if args.seed is not None else read_seeds(folder, task, requested)
+             for task in tasks}
     model = args.policy_path.expanduser().resolve()
+    if model in (SUBMISSION, SUBMISSION / "model.safetensors"):
+        model = prepare_submission()
     for name in ("model.safetensors", "config.json", "policy_preprocessor.json", "policy_postprocessor.json"):
         if not (model / name).is_file():
             parser.error(f"체크포인트 파일이 없습니다. {model / name}")
@@ -59,11 +67,6 @@ def main():
     if not 1 <= args.n_action_steps <= json.loads((model / "config.json").read_text())["chunk_size"]:
         parser.error("--n-action-steps가 모델의 행동 묶음 길이 범위를 벗어납니다.")
 
-    env = prepare()
-    folder = (args.seeds_dir or SCRIPTS.parent / "eval_seeds").expanduser().resolve()
-    requested = args.episodes or 50
-    seeds = {task: [args.seed] if args.seed is not None else read_seeds(folder, task, requested)
-             for task in tasks}
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     out = (args.output or Path.home() / "vla_lab_runs" / f"eval_assignment3_{stamp}").expanduser().resolve()
     if args.resume:
