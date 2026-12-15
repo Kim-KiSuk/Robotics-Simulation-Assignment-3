@@ -135,77 +135,55 @@ T3에서는 접근 실패를 먼저 제외한 뒤 **병을 3cm 이상 들어 올
 
 **시범 수집** 과업마다 시드 0부터 시작해 실패하면 다음 시드로 넘어갔다. 총 508회 중 실패 8회를 제외하고 성공 시범 500개를 저장했다. [실제 수집 시드](configs/demo_seeds.json)는 `0~54`로, 공개 평가 시드(`100000~100049`)와 겹치지 않는다.
 
-## 6. 제출용 평가 명령어와 실험 재현
+## 6. 제출 모델 평가
 
-**제출 모델**은 ④ 비전 인코더 전체 학습 + TCP 위치 손실의 25,000스텝 체크포인트 한 개다. 공개 시드에서 10개 과업 평균 성공률은 **82.4% ± 24.1%p**였다. 표준편차는 과업별 성공률 10개로 계산했다.
+강의용 `lerobot-arena` 환경에서 **④ 비전 인코더 전체 학습 + TCP 위치 손실** 모델을 평가한다. [최종 가중치](https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/download/v1.0/rby1-smolvla-025000.tar)는 25,000스텝 체크포인트 한 개다. 시범 수집과 학습은 생략한다.
 
-[평가 명령어 TXT](evaluate.txt) · [환경 준비와 미공개 시드 평가](docs/REPRODUCE.md)
+[평가 명령어 TXT](evaluate.txt) · [시드 지정 및 결과 확인](docs/REPRODUCE.md#evaluation)
 
-### 처음 다운로드해 평가할 때
-
-Isaac Sim, RB-Y1 에셋과 모델 캐시가 준비된 강의용 `lerobot-arena` 환경에서 실행한다. 아래 블록을 Bash에 붙여넣거나 [evaluate.txt](evaluate.txt)를 따로 내려받아 `bash evaluate.txt`를 실행한다. 시범 수집과 학습은 생략한다.
-
-```bash
-(
-  set -e
-  eval "$(conda shell.bash hook)"
-  conda activate lerobot-arena
-  cd ~
-  if [ ! -d Robotics-Simulation-Assignment-3 ]; then
-    git clone https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git
-  fi
-  cd Robotics-Simulation-Assignment-3
-  ./scripts/setup.sh
-  ./scripts/model.sh
-
-  ./vla_lab/eval_smolvla.sh \
-    --policy-path "$PWD/models/pretrained_model" \
-    --output "$HOME/vla_lab_runs/eval_assignment3" \
-    --n-action-steps 50
-)
-```
-
-[코드 준비](scripts/setup.sh) 단계에서 실험에 사용한 강의 코드와 LeRobot을 `.work/`에 복제하고 패치를 적용한다. [모델 준비](scripts/model.sh) 단계에서 GitHub Release의 가중치를 내려받아 SHA-256을 확인하고 `models/pretrained_model/`에 푼다. 기존 강의 저장소는 그대로 유지된다.
-
-**이미 복제했거나 ZIP을 푼 경우** 해당 폴더에서 `./scripts/setup.sh`와 `./scripts/model.sh`를 한 번 실행한다. 아래 명령의 `cd` 경로는 실제 저장소 위치로 바꾼다.
-
-### 준비한 모델을 다시 평가할 때
-
-강의 실습 매뉴얼 §5와 같은 명령으로 T1~T10을 과업당 50회 평가한다. 행동 묶음 50스텝을 모두 실행한 뒤 다시 추론한다.
+### 1) GitHub에서 코드 받기
 
 ```bash
 conda activate lerobot-arena
+cd ~
+git clone https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3.git
 cd ~/Robotics-Simulation-Assignment-3
-./vla_lab/eval_smolvla.sh \
-    --policy-path "$PWD/models/pretrained_model" \
-    --output "$HOME/vla_lab_runs/eval_assignment3" \
-    --n-action-steps 50
 ```
 
-공개 시드는 강의 평가기의 기본 목록을 사용한다. **미공개 평가**에는 `--seeds-dir`로 조교가 제공한 폴더를 지정하고 `--output`도 별도 폴더로 바꾼다. [한 회 점검·미공개 평가·중단 후 재개](docs/REPRODUCE.md#evaluation)에서 각 명령을 확인할 수 있다.
-
-### 데이터 → 학습 → 평가를 재현할 때
-
-코드 준비 후 저장소 루트에서 실행한다. 기존 병합본이 있으면 1단계를 생략한다. 네 조건의 설정과 단계별 명령은 [실험 재현 문서](docs/REPRODUCE.md#training)에 정리했다.
+### 2) 최종 가중치를 별도 폴더에 받기
 
 ```bash
-conda activate lerobot-arena
-cd ~/Robotics-Simulation-Assignment-3
+mkdir -p ~/vla_lab_runs/assignment3
+curl -fL https://github.com/Kim-KiSuk/Robotics-Simulation-Assignment-3/releases/download/v1.0/rby1-smolvla-025000.tar \
+    -o ~/vla_lab_runs/rby1-smolvla-025000.tar
+tar -xf ~/vla_lab_runs/rby1-smolvla-025000.tar -C ~/vla_lab_runs/assignment3
+```
 
-# 1. 과업별 오라클 시범 50개씩 수집·변환·병합
-export RBY1_DATASETS_ROOT="$PWD/runs/datasets"
-./scripts/data.sh
+압축을 풀면 `~/vla_lab_runs/assignment3/pretrained_model/`에 가중치와 전처리·후처리 설정, 정규화 통계가 함께 들어간다. 이 폴더를 통째로 다른 위치에 옮겼다면 아래 `--policy-path`에 그 경로를 넣는다.
 
-# 2. 같은 시범 500개로 최종 조건 학습
-./scripts/train.sh final
+### 3) 시드를 지정해 평가하기
 
-# 3. 직접 학습한 25,000스텝 체크포인트 평가
-./vla_lab/eval_smolvla.sh \
-    --policy-path "$PWD/runs/final/checkpoints/025000/pretrained_model" \
-    --output "$PWD/runs/eval-final" \
+```bash
+python vla_lab/eval_smolvla.py \
+    --policy-path ~/vla_lab_runs/assignment3/pretrained_model \
+    --seeds-dir ~/lightwheel_rby1_transfer/vla_lab/eval_seeds \
     --n-action-steps 50
 ```
 
+**다른 시드로 평가할 때는 `--seeds-dir` 경로만 바꾼다.** 해당 폴더에 강의 형식의 `T1.json`부터 `T10.json`까지 둔다. 공개 시드 기준 과업당 50회, 총 500회 평가하며, 결과는 매번 `~/vla_lab_runs/eval_assignment3_날짜-시각/`에 따로 저장된다.
+
+한 과업에서 특정 시드 한 개만 확인하려면 다음 명령의 `100000`을 바꾼다.
+
+```bash
+python vla_lab/eval_smolvla.py \
+    --policy-path ~/vla_lab_runs/assignment3/pretrained_model \
+    --tasks T3 --seed 100000 \
+    --n-action-steps 50
+```
+
+### 학습부터 재현하는 경우
+
+과업별 오라클 시범 50개 수집·병합 → 동일한 시범 500개로 25,000스텝 학습 → 위 평가 명령의 `--policy-path`에 학습한 모델 경로 지정. [네 조건별 재현 명령](docs/REPRODUCE.md#training)은 별도 문서에 정리했다.
 
 ## 참고
 
